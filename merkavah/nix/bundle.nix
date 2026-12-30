@@ -1,4 +1,4 @@
-# Programs of the Nix store as a directory that runs anywhere, with no store (./bundle.py):
+# Programs of the Nix store as a directory that runs anywhere, with no store (./bundle.hs):
 # `files` by where they go, `scripts` of /bin/sh, which find the directory as $here, `libraries` that nothing says are needed, without those that something would only open by these names if they are there, and a GHC, `ghc/bin/ghc`, that has `units` of `ghcWithPackages` and what they depend on.
 {
   lib,
@@ -6,7 +6,7 @@
   binutils-unwrapped,
   mold-unwrapped,
   patchelf,
-  python3,
+  pkgs,
   stdenv,
   writeText,
 }:
@@ -86,7 +86,11 @@ runCommand name
     nativeBuildInputs = [
       binutils-unwrapped
       patchelf
-      python3
+      (import ../../nix/program.nix pkgs "bundle" {
+        main = ./bundle.hs;
+        modules = [ ./Loading.hs ];
+        libraries = p: [ p.aeson ];
+      })
     ];
     passthru = { inherit plan; };
     # an interpreter that is longer than it was wouldn't survive it
@@ -95,7 +99,7 @@ runCommand name
   }
   ''
     mkdir $out
-    python3 ${./bundle.py} ${plan} $out
+    bundle ${plan} $out
     ${lib.concatStrings (
       lib.mapAttrsToList (path: text: "install -Dm755 ${script path text} $out/${path}\n") allScripts
     )}

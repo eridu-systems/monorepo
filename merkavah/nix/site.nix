@@ -4,7 +4,7 @@
   runCommand,
   writeText,
   patchelf,
-  python3,
+  pkgs,
   zstd,
 }:
 {
@@ -32,13 +32,17 @@ runCommand "${package.name}-site"
   {
     nativeBuildInputs = [
       patchelf
-      python3
+      (import ../../nix/program.nix pkgs "pieces" {
+        main = ./pieces.hs;
+        modules = [ ./Loading.hs ];
+        libraries = p: [ p.aeson ];
+      })
       zstd
     ];
   }
   ''
     mkdir -p $out new/pieces new/programs
-    python3 ${./pieces.py} ${writeText "pieces.json" (builtins.toJSON pieces)} ${package.plan} ${package} lists
+    pieces ${writeText "pieces.json" (builtins.toJSON pieces)} ${package.plan} ${package} lists
     archive() { tar --create --owner=0 --group=0 --numeric-owner --mode=u+w --mtime=@1 "$@"; }
     for piece in rest drivers window; do
       archive --directory ${package} --files-from $PWD/lists/$piece.files --directory $PWD/lists pieces/$piece.interpreters | zstd -19 --long=27 -T0 -q -o $piece.tar.zst
