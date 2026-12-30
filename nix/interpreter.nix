@@ -19,6 +19,18 @@ let
           sed -i -E 's|"${builtins.storeDir}/[^"]*/bin/([^"/]*)"|"\1"|g' "$settingsFile"
         '';
       });
+  # A package names the directories of all that was there as it was built, headers too, which only a C compiler reads. Those that have a library of its own stay.
+  withoutHeaders = ''
+    find $out -path '*/package.conf.d/*.conf' | while read -r description; do
+      libraries=$(awk '/^[^ ]/ {on = /^extra-libraries:/; sub(/^[^ ]*/, "")} on' "$description")
+      { grep -oE "^ +$NIX_STORE/.*" "$description" || true; } | sort -u | while read -r directory; do
+        [[ $directory != $out/* ]] || continue
+        for library in $libraries; do [ ! -e "$directory/lib$library.so" ] || continue 2; done
+        sed -i "\|^ *$directory$|d" "$description"
+      done
+    done
+    find $out -name '*.dyn_hi' -exec ${lib.getExe pkgs.removeReferencesTo} -t ${lib.getDev pkgs.stdenv.cc.libc} {} +
+  '';
 in
 pkgs.haskellPackages.override (previous: {
   inherit ghc;
@@ -33,6 +45,8 @@ pkgs.haskellPackages.override (previous: {
           sed -i 's|"cc"|"${linker}/bin/cc"|g' $out/lib/${ghc.haskellCompilerName}/lib/settings
         '';
       };
+      # Its C finds zlib's headers by the description of the package zlib otherwise.
+      streaming-commons = pkgs.haskell.lib.addExtraLibrary super.streaming-commons pkgs.zlib;
       mkDerivation =
         args:
         super.mkDerivation (
@@ -45,6 +59,7 @@ pkgs.haskellPackages.override (previous: {
             preCompileBuildDriver = args.preCompileBuildDriver or "" + ''
               setupCompileFlags+=" -dynamic"
             '';
+            postInstall = args.postInstall or "" + withoutHeaders;
             doHaddock = false;
             doCheck = args.doCheck or false;
           }
