@@ -91,11 +91,11 @@ let
       }
     );
   packages = packagesWith pkgs.haskellPackages pkgs.haskell.lib.dontCheck true;
-  interpreterPackages = packagesWith interpreterBase pkgs.haskell.lib.dontCheck true;
+  sessionPackages = packagesWith interpreterBase pkgs.haskell.lib.dontCheck true;
   withTests = packagesWith pkgs.haskellPackages (package: package) false;
   shared = pkgs.haskell.lib.enableSharedExecutables;
   release = pkgs.callPackage ./nix/release.nix { } {
-    haskellPackages = interpreterPackages;
+    haskellPackages = sessionPackages;
     inherit fonts;
     app = pkgs.haskell.lib.justStaticExecutables packages.merkavah-app;
     inherit hekhal;
@@ -271,11 +271,12 @@ in
 {
   # An agent, from its Haskell file: `{ name, main }`.
   lib.agent =
-    arguments: pkgs.callPackage ./nix/agent.nix { } ({ haskellPackages = packages; } // arguments);
+    arguments:
+    pkgs.callPackage ./nix/agent.nix { } ({ haskellPackages = sessionPackages; } // arguments);
   # The package set with the one replumb and hekhal, for programs that link them with merkavah's packages.
   legacyPackages.x86_64-linux = packages;
   # The same packages of ../nix/interpreter.nix, for the statements of sessions.
-  lib.sessionPackages = interpreterPackages;
+  lib.sessionPackages = sessionPackages;
   packages.x86_64-linux = {
     default = packages.merkavah;
     # with what its screen is made of
@@ -316,7 +317,10 @@ in
     agent = pkgs.callPackage ./nix/agent-test.nix { inherit (self.lib) agent; };
     mcp = pkgs.callPackage ./nix/mcp-test.nix { inherit (self.lib) agent; };
     become = pkgs.callPackage ./nix/become-test.nix { inherit (self.lib) agent; };
-    rewind = pkgs.callPackage ./nix/rewind-test.nix { haskellPackages = packages; };
+    rewind = pkgs.callPackage ./nix/rewind-test.nix {
+      haskellPackages = packages;
+      inherit sessionPackages;
+    };
   }
   // treeChecks;
   devShells.x86_64-linux.default = devShell;

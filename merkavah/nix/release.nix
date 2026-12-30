@@ -10,7 +10,6 @@
   mupdf-headless,
   ripgrep,
   runCommand,
-  runCommandCC,
   util-linux,
   vulkan-loader,
   writeText,
@@ -51,9 +50,7 @@ let
       "transformers"
       "unix"
     ];
-  main = runCommandCC "merkavah-main.o" {
-    nativeBuildInputs = [ ghc ];
-  } "cp ${./main.c} main.c; ghc -c -threaded -dynamic main.c -o $out";
+  main = callPackage ./main.nix { } ghc;
   git = callPackage ./git.nix { };
   locales = glibcLocales.override {
     allLocales = false;

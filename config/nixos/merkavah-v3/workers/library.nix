@@ -9,8 +9,7 @@ let
         previous.mkDerivation (
           arguments
           // {
-            enableLibraryProfiling = false; # merkavah's have none
-            doHaddock = false;
+            doCheck = true;
           }
           // more
         );

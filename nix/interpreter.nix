@@ -46,7 +46,7 @@ pkgs.haskellPackages.override (previous: {
               setupCompileFlags+=" -dynamic"
             '';
             doHaddock = false;
-            doCheck = false;
+            doCheck = args.doCheck or false;
           }
         );
     }

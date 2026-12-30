@@ -1,4 +1,4 @@
-# The program that has sessions, whose statements may import `libraries` and replumb's own.
+# The program that has sessions, whose statements may import `libraries` of `haskellPackages`, which are of ../../nix/interpreter.nix, and replumb's own.
 {
   lib,
   bash,
@@ -7,11 +7,12 @@
 }:
 {
   haskellPackages,
-  ghcWithPackages ? haskellPackages.ghcWithPackages,
   libraries ? _: [ ],
 }:
 let
-  interpreter = ghcWithPackages (packages: [ packages.replumb ] ++ libraries packages);
+  interpreter = haskellPackages.ghcWithPackages (
+    packages: [ packages.replumb ] ++ libraries packages
+  );
   libdir = "${interpreter}/lib/ghc-${haskellPackages.ghc.version}/lib";
 in
 runCommand "replumb"

@@ -40,8 +40,8 @@ let
 
       # -threaded: a non-threaded runtime freezes the window while a program started with `attach` runs
       package = pkgs.haskell.lib.enableSharedExecutables (
-        haskellPackages.linkWithMold (
-          haskellPackages.callPackage (
+        sessionPackages.linkWithMold (
+          sessionPackages.callPackage (
             { mkDerivation }:
             mkDerivation {
               pname = "${name}-program";
@@ -74,8 +74,8 @@ let
       # what the interpreter behind rc.hs needs. It is the server's alone: a
       # window's programs get the client's environment.
       rc = "${pkgs.writeTextDir "hekhal/rc.hs" (builtins.readFile ./hekhal/rc.hs)}/hekhal/rc.hs";
-      interpreter = haskellPackages.ghcWithPackages (_: libraries);
-      libdir = "${interpreter}/lib/ghc-${haskellPackages.ghc.version}/lib";
+      interpreter = sessionPackages.ghcWithPackages (_: libraries);
+      libdir = "${interpreter}/lib/ghc-${sessionPackages.ghc.version}/lib";
 
       environment = {
         NIX_GHC_LIBDIR = libdir;
@@ -139,62 +139,60 @@ let
 
   # the operator's haskshell functions, a library of its own because rc.hs is
   # one module and can only import libraries
-  haskshellFunctions =
-    haskellPackages:
-    haskellPackages.linkWithMold (
-      haskellPackages.callPackage (
-        { mkDerivation }:
-        mkDerivation {
-          pname = "haskshell-functions";
-          version = "0";
-          enableLibraryProfiling = false;
-          # the documentation stays in the interfaces, for `docOf` and `browse`
-          configureFlags = [ "--ghc-option=-haddock" ];
-          src = pkgs.linkFarm "haskshell-functions-source" {
-            "haskshell-functions.cabal" = pkgs.writeText "haskshell-functions.cabal" ''
-              cabal-version: 3.0
-              name:          haskshell-functions
-              version:       0
-              build-type:    Simple
+  haskshellFunctions = sessionPackages.linkWithMold (
+    sessionPackages.callPackage (
+      { mkDerivation }:
+      mkDerivation {
+        pname = "haskshell-functions";
+        version = "0";
+        enableLibraryProfiling = false;
+        # the documentation stays in the interfaces, for `docOf` and `browse`
+        configureFlags = [ "--ghc-option=-haddock" ];
+        src = pkgs.linkFarm "haskshell-functions-source" {
+          "haskshell-functions.cabal" = pkgs.writeText "haskshell-functions.cabal" ''
+            cabal-version: 3.0
+            name:          haskshell-functions
+            version:       0
+            build-type:    Simple
 
-              library
-                exposed-modules:    Haskshell
-                default-language:   GHC2024
-                default-extensions: OverloadedStrings
-                ghc-options:        -Wall
-                build-depends:      base, directory, filepath, replumb, text
-            '';
-            "Haskshell.hs" = fill ./hekhal/Haskshell.hs;
-          };
-          libraryHaskellDepends = [
-            haskellPackages.hekhal
-          ]
-          ++ haskellPackages.hekhal.getBuildInputs.haskellBuildInputs
-          # what a statement may import besides
-          ++ (with haskellPackages; [
-            aeson
-            attoparsec-aeson
-            autodocodec-openapi3
-            cmdargs
-            facetious
-            hekhal-replumb
-            http-client-tls
-            JuicyPixels
-            kushim
-            nisaba
-            pcre2
-            random
-            regex-tdfa
-            serialise
-            stm-containers
-            unliftio-core
-            warp
-            wuss
-          ]);
-          license = lib.licenses.mit;
-        }
-      ) { }
-    );
+            library
+              exposed-modules:    Haskshell
+              default-language:   GHC2024
+              default-extensions: OverloadedStrings
+              ghc-options:        -Wall
+              build-depends:      base, directory, filepath, replumb, text
+          '';
+          "Haskshell.hs" = fill ./hekhal/Haskshell.hs;
+        };
+        libraryHaskellDepends = [
+          sessionPackages.hekhal
+        ]
+        ++ sessionPackages.hekhal.getBuildInputs.haskellBuildInputs
+        # what a statement may import besides
+        ++ (with sessionPackages; [
+          aeson
+          attoparsec-aeson
+          autodocodec-openapi3
+          cmdargs
+          facetious
+          hekhal-replumb
+          http-client-tls
+          JuicyPixels
+          kushim
+          nisaba
+          pcre2
+          random
+          regex-tdfa
+          serialise
+          stm-containers
+          unliftio-core
+          warp
+          wuss
+        ]);
+        license = lib.licenses.mit;
+      }
+    ) { }
+  );
 in
 {
   # hekhal in a window, which takes the name `hekhal` from the terminal's: foot opens that one by its path
@@ -206,7 +204,7 @@ in
         packages.hekhal-replumb
         packages.merkavah-hekhal
       ];
-      sessionLibraries = packages: [ (haskshellFunctions packages) ];
+      sessionLibraries = _: [ haskshellFunctions ];
       # The ledger of windows stays beside itself as an older hk left it, to go back to.
       before = ''
         ledger=''${XDG_STATE_HOME:-$HOME/.local/state}/hekhal/ledger.db
@@ -243,7 +241,7 @@ in
   # hekhal/rc.hs
   hekhal = program {
     name = "hekhal";
-    library = haskshellFunctions haskellPackages;
+    library = haskshellFunctions;
     dependencies = [
       "hekhal"
       "haskshell-functions"

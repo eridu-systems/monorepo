@@ -3,7 +3,9 @@
 {
   lib,
   callPackage,
+  ghc,
   runCommand,
+  stdenv,
   makeBinaryWrapper,
   writeShellScript,
 }:
@@ -15,7 +17,9 @@
 }:
 let
   compiler = haskellPackages.ghcWithPackages (packages: [ packages.merkavah ] ++ libraries packages);
-  options = toString (import ./ghc-options.nix);
+  options = "-dynamic -no-hs-main ${
+    callPackage ./main.nix { } haskellPackages.ghc
+  } ${toString (import ./ghc-options.nix)}";
   program = runCommand "${name}-program" { nativeBuildInputs = [ compiler ]; } ''
     mkdir -p $out/bin objects
     ghc ${options} -Werror -outputdir objects -o $out/bin/${name} ${
@@ -45,6 +49,10 @@ runCommand name
   {
     nativeBuildInputs = [ makeBinaryWrapper ];
     meta.mainProgram = name;
+    disallowedRequisites = [
+      ghc
+      stdenv.cc.cc
+    ];
   }
   ''
     makeWrapper ${program}/bin/${name} $out/bin/${name} --set MERKAVAH_SESSION ${lib.getExe session} \

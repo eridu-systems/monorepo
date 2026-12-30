@@ -5,6 +5,7 @@
   procps,
   runCommand,
   haskellPackages,
+  sessionPackages,
 }:
 let
   compiler = haskellPackages.ghcWithPackages (packages: [ packages.merkavah ]);
@@ -24,7 +25,7 @@ let
     in
     lib.getExe (
       callPackage ../../replumb/nix/daemon.nix { } {
-        haskellPackages = haskellPackages.extend (
+        haskellPackages = sessionPackages.extend (
           final: _: { barley = final.callCabal2nix "barley" barley { }; }
         );
         libraries = packages: [

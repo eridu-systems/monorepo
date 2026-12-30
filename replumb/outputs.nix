@@ -48,7 +48,9 @@ in
 {
   packages.x86_64-linux = {
     default = hp.replumb;
-    daemon = pkgs.callPackage ./nix/daemon.nix { } { haskellPackages = hp; };
+    daemon = pkgs.callPackage ./nix/daemon.nix { } {
+      haskellPackages = import ../nix/interpreter.nix pkgs;
+    };
   };
   devShells.x86_64-linux.default = devShell;
   checks.x86_64-linux = { inherit spec; };
