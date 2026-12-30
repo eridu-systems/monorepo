@@ -42,6 +42,7 @@ let
       # it reads its files where the environment says instead of having them all in it, which takes Template Haskell
       hyphenation = haskellLib.disableCabalFlag "embed" super.hyphenation;
       hekhal-core = super.hekhal-core.override { inherit (libraries) harfbuzz; };
+      hekhal-formula = super.hekhal-formula.override { ratex_ffi = host.callPackage ./ratex.nix { }; };
       # it has only Intel's instructions, and knows no other machine
       blake3 = haskellLib.appendConfigureFlags [
         "-f-avx512"
