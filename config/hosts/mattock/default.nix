@@ -45,6 +45,7 @@ in
     ../../nixos/backup.nix
     ../../nixos/deploy
     ../../nixos/tpm-unlock.nix
+    ../../nixos/merkavah-v3/away.nix
     ../../nixos/merkavah-v3/workers
     private.mattock
   ];

@@ -4,6 +4,8 @@
   callPackage,
   procps,
   runCommand,
+  runtimeShell,
+  util-linux,
   haskellPackages,
 }:
 let
@@ -36,7 +38,7 @@ let
       }
     );
 in
-runCommand "merkavah-rewind" { nativeBuildInputs = [ procps ]; } ''
+runCommand "merkavah-rewind" { nativeBuildInputs = [ procps util-linux ]; } ''
   mkdir before after
   HOME=$PWD/before MERKAVAH_LEDGER=$PWD/before/ledger.db MERKAVAH_SESSION=${sessionWith "1" ./rewind-test/barley-1.hs} ${program}/bin/rewind-test make $PWD/before/ledger.db
   pkill -9 -f 'replumb .*socket'
@@ -45,5 +47,21 @@ runCommand "merkavah-rewind" { nativeBuildInputs = [ procps ]; } ''
   cp -r before/.local/share/facetious after/.local/share
   rm -r before
   HOME=$PWD/after MERKAVAH_LEDGER=$PWD/after/ledger.db MERKAVAH_SESSION=${sessionWith "2" ./rewind-test/barley-2.hs} ${program}/bin/rewind-test look $PWD/after/ledger.db
+  mkdir -p here there bin
+  # another machine, which is another home here: a forwarded socket is a link
+  cat > bin/ssh <<EOF
+  #!${runtimeShell}
+  forward=
+  while [ "\$1" != -- ]; do
+    [ "\$1" != -L ] || forward=\$2
+    shift
+  done
+  case \$2 in *@barn) ;; *) echo "No such machine" >&2; exit 255 ;; esac
+  [ -z "\$forward" ] || ln -s "\''${forward#*:}" "\''${forward%%:*}"
+  exec env HOME=$PWD/there ${runtimeShell} -c "\$3"
+  EOF
+  printf '#!${runtimeShell}\n' > bin/nix
+  chmod +x bin/*
+  PATH=$PWD/bin:$PATH HOME=$PWD/here MERKAVAH_LEDGER=$PWD/here/ledger.db MERKAVAH_SESSION=${sessionWith "1" ./rewind-test/barley-1.hs} ${program}/bin/rewind-test travel $PWD/here/ledger.db
   touch $out
 ''

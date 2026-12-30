@@ -16,7 +16,7 @@ import Merkavah.Skills qualified as Skills
 main :: IO ()
 main = do
     skills <- Skills.listing "/etc/agents/skills"
-    haskell <- Replumb.tool session ["reply", "react", "Channel.say", "Channel.unread", "Discord.say", "Discord.unread", "tell", "feedback", "secrets", "become", "fork", "again", "againIn", "codeOf", "Alarm.set", "search", "fetch", "more", "view", "pages", "frames", "watch", "zoom", "transcribe", "spectrogram", "blob", "Merkavah.Computer.Window", "open", "run", "click", "fill", "press", "scroll", "drag", "go", "wait", "text", "look", "close", "Memory.search", "Memory.latest", "Memory.around"]
+    haskell <- Replumb.tool session ["reply", "react", "Channel.say", "Channel.unread", "Discord.say", "Discord.unread", "tell", "feedback", "secrets", "become", "fork", "teleport", "again", "againIn", "codeOf", "Alarm.set", "search", "fetch", "more", "view", "pages", "frames", "watch", "zoom", "transcribe", "spectrogram", "blob", "Merkavah.Computer.Window", "open", "run", "click", "fill", "press", "scroll", "drag", "go", "wait", "text", "look", "close", "Memory.search", "Memory.latest", "Memory.around"]
     merkavah (withForks (nammu haskell skills) "nammu")
 
 -- | What its session begins with.
@@ -35,6 +35,7 @@ session =
     \import Merkavah.Program (become)\n\
     \import Merkavah.Skills (readSkill)\n\
     \import Merkavah.Talk\n\
+    \import Merkavah.Teleport (teleport)\n\
     \import Merkavah.Web\n\
     \import Secrets (secrets)\n\
     \board = Channel.ledgerOf \"board\""

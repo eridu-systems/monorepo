@@ -1,22 +1,27 @@
--- | An agent's Haskell session over a hundred steps, and then, by another run of this, as it was after the first ten: @rewind-test make LEDGER@, and @rewind-test look LEDGER@.
+-- | An agent's Haskell session over a hundred steps, and then, by another run of this, as it was after the first ten: @rewind-test make LEDGER@, and @rewind-test look LEDGER@. @rewind-test travel LEDGER@ goes to the machine @barn@ and back, by the @ssh@ on the path.
 module Main (main) where
 
+import Control.Concurrent.Async (withAsync)
 import Control.Monad (forM_, unless)
 import Data.Aeson (object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.IO.Utf8 qualified as Text.IO
+import Facetious (Address (TCP), identity, identityToText, loadKeyPair, userDirectory)
 import Kushim (Entry (..), Ledger, Mark)
 import Kushim qualified
-import Merkavah.Agent (onBranch)
+import Merkavah.Agent (Agent (..), onBranch)
 import Merkavah.Event (known, result, told)
 import Merkavah.Event qualified as Event
 import Merkavah.Inference (Call (..), CallID (..), Message (ToolCall))
 import Merkavah.Replumb qualified as Replumb
 import Merkavah.Moment (now)
-import Merkavah.Run (fork, withOwnLedger)
+import Merkavah.Run (fork, openTo, withOwnLedger)
 import Merkavah.Tool (Answer (..), Calls (..), Tool (..))
 import System.Environment (getArgs)
 import System.Exit (die)
+import System.FilePath ((</>))
+import System.Posix.Unistd (SystemID (nodeName), getSystemID)
 
 main :: IO ()
 main =
@@ -25,7 +30,8 @@ main =
             running ledger "main" \run -> forM_ steps \step -> run step >>= holds False []
             changing ledger
         ["look", path] -> withOwnLedger path look
-        _ -> die "usage: rewind-test make|look LEDGER"
+        ["travel", path] -> withOwnLedger path travel
+        _ -> die "usage: rewind-test make|look|travel LEDGER"
 
 steps :: [Text]
 steps =
@@ -97,6 +103,30 @@ look ledger = do
     heard <- onBranch ledger "main" (Kushim.query (Kushim.ofKind "told"))
     let from = [(known "by" entry, entry.event.text) | entry <- heard, entry.event.text `elem` ["I count the goats.", "And the sheep.", "Not I.", "Thank you."]]
     unless (from == [(Just "past", "I count the goats."), (Just "past", "And the sheep."), (Just "main", "Thank you.")]) (die ("said as somebody else: " <> show from))
+
+travel :: Ledger -> IO ()
+travel ledger = do
+    here <- Text.pack . nodeName <$> getSystemID
+    directory <- userDirectory
+    keys <- loadKeyPair (directory </> "identity")
+    Text.IO.writeFile (directory </> "known") (Text.unwords ["farm", identityToText (identity keys), "127.0.0.1:7399"] <> "\n")
+    let Agent serving = openTo (TCP "127.0.0.1" "7399") [] "main"
+    withAsync (serving ledger) \_ -> runningWith "import Merkavah.Talk\nimport Merkavah.Teleport\nimport System.Environment (getEnv)" ledger "main" \run -> do
+        run ("goats <- pure (9 :: Int)\nlet more = (+ goats)\n" <> goTo "barn" <> "\nsheep <- pure (3 :: Int)\ngetEnv \"HOME\"") >>= holds False ["here"]
+        run "(more 1, sheep)\ngetEnv \"HOME\"" >>= holds False ["10\n3", "there"]
+        run "geese <- pure (2 :: Int)\ntell me \"main\" \"The barn is full.\"" >>= holds False []
+        run (goTo here) >>= holds False []
+        run "more sheep + geese\ngetEnv \"HOME\"" >>= holds False ["14", "here"]
+        run (goTo "barn") >>= holds False []
+        run "more geese\ngetEnv \"HOME\"" >>= holds False ["11", "there"]
+        run (goTo "nowhere") >>= holds False []
+        run "goats" >>= holds True ["nowhere can't be reached, so nothing ran", "No such machine"]
+        run "goats\ngetEnv \"HOME\"" >>= holds False ["9", "here"]
+    heard <- onBranch ledger "main" (Kushim.query (Kushim.ofKind "told"))
+    unless ([known "by" entry | entry <- heard, entry.event.text == "The barn is full."] == [Just "main"]) (die "what was said from the barn didn't arrive")
+
+goTo :: Text -> Text
+goTo machine = "teleport me " <> Text.show machine
 
 holds :: Bool -> [Text] -> Answer -> IO ()
 holds failing parts Answer{failed, output} =

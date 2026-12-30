@@ -7,7 +7,7 @@ import Control.Monad (guard, void, when)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facetious (Address, Listener (..), connectKnown, listenAt, loadKeyPair, nameOf, readNames, serve, userDirectory)
+import Facetious (Address, Listener (..), connectKnown, identity, listenAt, loadKeyPair, nameOf, readNames, serve, userDirectory)
 import Kushim (Entry (..), Event, Ledger, Mark (..), Mode (RW), Ref, Transaction, ofKind)
 import Kushim qualified
 import Kushim.Remote (Access (Writing), serveLedger, withRemoteLedger)
@@ -51,12 +51,12 @@ withForks agent branch = Agent \ledger -> let Agent start = agent branch in race
         let Agent start = withForks agent (Mark (fromMaybe "" (known "branch" next)))
         withAsync (start ledger) \thread -> link thread >> forks ledger (Just next.ref)
 
--- | Serves the ledger at the address, over Facetious, to those who have these names in the user's file of known identities. They may do everything in it.
+-- | Serves the ledger at the address, over Facetious, to those who have these names in the user's file of known identities, and to the user, who may be on another machine. They may do everything in it.
 openTo :: Address -> [Text] -> Mark -> Agent
 openTo address guests = unlessForked \_ -> Agent \ledger -> do
     directory <- userDirectory
     keys <- loadKeyPair (directory </> "identity")
-    let admitted who = (\names -> who <$ (names >>= (`nameOf` who) >>= guard . (`elem` guests))) <$> readNames (directory </> "known")
+    let admitted who = (\names -> who <$ if who == identity keys then Just () else names >>= (`nameOf` who) >>= guard . (`elem` guests)) <$> readNames (directory </> "known")
     bracket (listenAt address) close \socket -> serve Listener{keys, socket} admitted \_ -> serveLedger Writing ledger
 
 -- | What an agent does itself and its forks don't.

@@ -12,7 +12,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO.Utf8 qualified as Text.IO
 import Deploys
-import Facetious (Address (..), ConnectionFailure, identity, identityToText, loadKeyPair)
+import Facetious (Address (..), ConnectionFailure, dial, identity, identityToText, loadKeyPair)
 import Kushim (Entry (..), Ledger, Ref)
 import Kushim qualified
 import MergeRunner
@@ -366,8 +366,7 @@ main = withSystemTempDirectory "bin" \bin -> do
                 being "merge-runner"
                 let Agent start = runner (TCP "127.0.0.1" "17284") 60 stand.environment Ears{worker = \_ _ -> pure False, patricia = \_ -> pure ()}
                     isRefused = try allowDeploys >>= either (\(_ :: ConnectionFailure) -> pure ()) (\() -> assertFailure "somebody else can allow deploys")
-                    -- its own identity is one that it doesn't let in
-                    listens = try isRefused >>= either (\(_ :: IOException) -> threadDelay 100_000 >> listens) pure
+                    listens = try (void (dial (TCP "127.0.0.1" "17284"))) >>= either (\(_ :: IOException) -> threadDelay 100_000 >> listens) pure
                 withAsync (start stand.ledger) \_ -> do
                     timeout 60_000_000 listens >>= (@?= Just ())
                     being "Patricia"

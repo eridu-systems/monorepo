@@ -4,8 +4,11 @@
 module Merkavah.Replumb (tool, sourceOf) where
 
 import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO)
-import Control.Exception (IOException, finally, try)
-import Control.Monad (unless, void, when, zipWithM, (<=<))
+import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async (Async, async, cancel, race, waitCatch)
+import Control.Concurrent.MVar (modifyMVar, modifyMVar_, newEmptyMVar, newMVar, putMVar, readMVar, takeMVar)
+import Control.Exception (IOException, SomeException, finally, fromException, onException, throwIO, tryJust)
+import Control.Monad (forever, guard, unless, void, when, zipWithM, (<=<))
 import Data.Aeson ((.:), (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -14,7 +17,7 @@ import Data.Aeson.Types qualified as Aeson.Types
 import Data.ByteArray.Encoding qualified as Encoding
 import Data.List (nub)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Monoid (First (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -22,16 +25,19 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Text.IO.Utf8 qualified as Text.IO
 import Data.Text.Lazy qualified as Lazy
-import Facetious (Address (UnixSocket), ConnectionFailure, KeyPair, connect, dial, identity, identityToText, loadKeyPair, userDirectory)
+import Facetious (Address (UnixSocket), Connection, ConnectionFailure, Identity, KeyPair, connect, dial, identity, identityToText, loadKeyPair, nameOf, readNames, userDirectory)
 import Kushim (Entry (..), Ledger, Mark (..), Ref (..), ofKind)
 import Kushim qualified
 import Merkavah.Agent (onBranch)
 import Merkavah.Inference (Part (..), Rich)
 import Merkavah.Inference qualified as Inference
+import Merkavah.Moment (now)
 import Merkavah.Picture (stored)
+import Merkavah.Replumb.Away (Away (..), withAway)
 import Merkavah.Replumb.Kept (Kept (..))
 import Merkavah.Replumb.Kept qualified as Kept
 import Merkavah.Run (ledgerPath, ownBranch)
+import Merkavah.Teleport (moved, whereabouts)
 import Merkavah.Tool (Answer (..), Calls (..), Tool (..))
 import Merkavah.Word (word)
 import Replumb.Client (Change (..), Code (..), Content (..), Definition (..), Display (..), Session (..), Snapshot (..), Statement (..), finished, hashOf, hashToText, isNothingNew, plain, valuesIn)
@@ -40,9 +46,10 @@ import Replumb.Remote (Home (..), at, replumb)
 import Replumb.Remote qualified as Remote
 import System.Directory (XdgDirectory (XdgCache), createDirectoryIfMissing, getCurrentDirectory, getXdgDirectory)
 import System.Environment (getEnv, getEnvironment)
-import System.FilePath ((<.>), (</>))
+import System.FilePath (replaceBaseName, takeBaseName, takeFileName, (<.>), (</>))
 import System.IO (hPutStrLn, stderr)
 import System.Posix.Process (getProcessID)
+import System.Posix.Unistd (SystemID (nodeName), getSystemID)
 
 -- | Runs Haskell in a session of the user's process of the program @$MERKAVAH_SESSION@ (@replumb@), which is started if there is none and goes on without the agent. Its statements have the agent that they are of as @me@ ("Merkavah.Me"), which in a fork is the fork.
 --
@@ -121,6 +128,13 @@ shortened name text
     most = 16_000
     half = most `div` 2
 
+-- | A machine that the agent's session went to, and the event by which it did: each time is a session of its own, made from what the one before had come to.
+data Stay = Stay {since :: Maybe Ref, machine :: Text}
+    deriving (Eq)
+
+-- | A session that is open for as long as this runs.
+data Sitting = Sitting {session :: Session, holding :: Async ()}
+
 withSession :: Text -> Ledger -> Mark -> (Calls -> IO a) -> IO a
 withSession header ledger branch@Mark{name = branchName} action = do
     program <- getEnv "MERKAVAH_SESSION"
@@ -129,63 +143,143 @@ withSession header ledger branch@Mark{name = branchName} action = do
     inherited <- getEnvironment
     directory <- getCurrentDirectory
     socket <- socketOf program keys
-    kept <- fromMaybe Kept{snapshot = Replumb.empty, values = mempty} . getFirst <$> onBranch ledger branch (First . Just <$> Kept.kept)
+    here <- Text.pack . nodeName <$> getSystemID
     opened <- onBranch ledger branch (Kushim.query (ofKind ".session-opened"))
-    values <- newTVarIO kept.values
-    let own = binding path branch
-        whole = sessionImport <> "\n" <> header
+    values <- newTVarIO mempty
+    sittings <- newMVar []
+    let whole = sessionImport <> "\n" <> header
         fetch hash = Map.lookup hash <$> readTVarIO values >>= maybe (pure Nothing) (Kept.readValue ledger hash)
         sockets = nub [Text.unpack entry.event.text | entry <- reverse opened]
-        home = Home{directory, environment = Map.fromList [("MERKAVAH_LEDGER", path), ("MERKAVAH_BRANCH", Text.unpack branchName)] <> Map.fromList inherited}
-        within :: Remote.Daemon -> (Session -> IO b) -> IO b
-        within daemon = Remote.withSession daemon (Text.pack path <> ":" <> branchName) home fetch (owned own kept.snapshot)
+        stayOf = maybe (Stay Nothing here) (\(ref, machine) -> Stay (Just ref) machine) <$> whereabouts
+        present = fromMaybe (Stay Nothing here) . getFirst <$> onBranch ledger branch (First . Just <$> stayOf)
+        stayAt ref = Kushim.transact ledger (Kushim.at ref >> stayOf)
+        within :: Stay -> FilePath -> Home -> Remote.Daemon -> (Session -> IO b) -> IO b
+        within stay place home daemon use = do
+            kept <- fromMaybe Kept{snapshot = Replumb.empty, values = mempty} . getFirst <$> onBranch ledger branch (First . Just <$> Kept.kept)
+            atomically (modifyTVar' values (<> kept.values))
+            let sessionName = Text.intercalate ":" ([Text.pack path, branchName] <> [ref | Just (Ref ref) <- [stay.since]])
+            Remote.withSession daemon sessionName home fetch (owned (binding place branch) kept.snapshot) use
+        homeAt place directory' environment = Home{directory = directory', environment = Map.fromList [("MERKAVAH_LEDGER", place), ("MERKAVAH_BRANCH", Text.unpack branchName)] <> environment}
+        withinHere :: Stay -> Remote.Daemon -> (Session -> IO b) -> IO b
+        withinHere stay = within stay path (homeAt path directory (Map.fromList inherited))
+        reaching :: Stay -> (Session -> IO b) -> IO b
+        reaching stay use
+            | stay.machine == here = withinHere stay (replumb socket [program] keys) \session -> begin path session >> use session
+            | otherwise = do
+                served <- servedAs (identity keys)
+                withAway stay.machine program (replaceBaseName socket (takeBaseName socket <> foldMap (\(Ref ref) -> "-" <> Text.unpack (Text.take 8 ref)) stay.since)) (takeFileName socket) \there ->
+                    within stay served (homeAt served (Map.findWithDefault "/" "HOME" there.environment) there.environment) (waitingFor (dial (UnixSocket there.socket) >>= connect keys (== identity keys))) \session -> begin served session >> use session
+        -- The session of the stay, which stays open.
+        sit stay = modifyMVar sittings \open -> case lookup stay.since open of
+            Just sitting -> pure (open, sitting.session)
+            Nothing -> do
+                box <- newEmptyMVar
+                holding <- async (reaching stay \session -> putMVar box session >> forever (threadDelay maxBound))
+                session <- (race (waitCatch holding) (takeMVar box) >>= either (either throwIO (const (throwIO (userError "the session ended")))) pure) `onException` cancel holding
+                pure ((stay.since, Sitting{session, holding}) : open, session)
+        rise stay = modifyMVar_ sittings \open -> do
+            mapM_ (cancel . (.holding)) (lookup stay.since open)
+            pure (filter ((/= stay.since) . fst) open)
         -- A process of the program as it was before an update has the calls that were running then.
-        elsewhere name = \case
+        elsewhere stay name = \case
             [] -> pure Nothing
             other : others ->
-                try (try (within (at (dial (UnixSocket other) >>= connect keys (== identity keys))) \session -> session.find name >>= traverse (\statement -> finished statement >>= uncurry (answerElsewhere (keeping name))))) >>= \case
-                    Right (Right (Just answer)) -> pure (Just answer)
-                    Left (_ :: IOException) -> elsewhere name others
-                    Right (Left (_ :: ConnectionFailure)) -> elsewhere name others
-                    Right (Right Nothing) -> elsewhere name others
+                cutOr (withinHere stay (at (dial (UnixSocket other) >>= connect keys (== identity keys))) \session -> session.find name >>= traverse (\statement -> finished statement >>= uncurry (answerElsewhere fromBefore (keeping name)))) >>= \case
+                    Right (Just answer) -> pure (Just answer)
+                    _ -> elsewhere stay name others
+        settled name statement = do
+            (written, result) <- finished statement
+            answer <- answerOf (keeping name) written result
+            pure answer{fields = if isNothingNew result.change then [] else Kept.changeWritten result.change result.values}
+        -- What a statement changed after its session went on to another machine isn't in the session there.
+        settledAt stay name statement = do
+            (written, result) <- finished statement
+            at' <- present
+            hasBegun <- isJust . lookup at'.since <$> readMVar sittings
+            if at' /= stay && hasBegun then answerElsewhere (fromLeft stay.machine) (keeping name) written result else settled name statement
+        -- the answer is in the ledger, and has what the call changed
+        learned session ref = do
+            entry <- Kushim.transact ledger (Kushim.get ref)
+            atomically (modifyTVar' values (<> Kept.valuesIn' entry))
+            when (maybe False ((== 0) . (`mod` 50) . (.number)) (Kept.changeIn entry)) do
+                snapshot <- session.snapshot
+                known <- readTVarIO values
+                -- A statement that ended just now has yet to say where its values are.
+                when (valuesIn snapshot `Set.isSubsetOf` Map.keysSet known) (void (Kushim.transact ledger (Kept.keepWhole branch Kept{snapshot, values = known})))
+        begin place session = do
+            before <- onBranch ledger branch (map (.event.text) <$> Kushim.query (Kushim.newest 1 (ofKind ".session-began")))
+            unless (before == [whole]) do
+                -- the names of what an earlier header imported may be another module's now
+                let leaving = ["Merkavah.Session.leave " <> Text.show (importsOf earlier) <> "\nimport Replumb\nimport Replumb.Introspection\n" <> sessionImport | earlier <- before]
+                statement <- session.start "start" Code{text = Text.unlines (sessionImport : leaving <> [binding place branch]) <> header, bindings = []}
+                answer <- settled "start" statement
+                statement.forget
+                if answer.failed
+                    then hPutStrLn stderr (Text.unpack ("the session's header failed: " <> answer.output))
+                    else Kushim.transact ledger (Kushim.extend branch (Kept.header answer.fields whole)) >>= learned session
+        started ref text = do
+            stay <- stayAt ref
+            let start = sit stay >>= \session -> session.start (calledBy ref) Code{text, bindings = []} >>= settledAt stay (calledBy ref)
+            if stay.machine == here then start else do
+                reached <- cutOr (sit stay)
+                case reached of
+                    Left why -> do
+                        at' <- now
+                        now' <- present
+                        when (now' == stay) (void (Kushim.transact ledger (moved at' here branch)))
+                        pure (failing (stay.machine <> " can't be reached, so nothing ran, and your next call runs on " <> here <> " again: " <> why))
+                    Right _ ->
+                        cutOr start >>= either (\why -> rise stay >> found stay ref >>= maybe (pure (failing ("The connection to " <> stay.machine <> " was cut while this ran. It may have done some or all of its work. " <> why))) pure) pure
+        found stay ref
+            | stay.machine == here = sit stay >>= \session -> session.find (calledBy ref) >>= maybe (elsewhere stay (calledBy ref) (filter (/= socket) sockets)) (fmap Just . settledAt stay (calledBy ref))
+            | otherwise = either (const Nothing) id <$> cutOr (sit stay >>= \session -> session.find (calledBy ref) >>= traverse (settledAt stay (calledBy ref)))
     unless (take 1 sockets == [socket]) (void (Kushim.transact ledger (Kushim.extend branch (Kept.opened socket))))
-    within (replumb socket [program] keys) \session -> do
-        let settled name statement = do
-                (written, result) <- finished statement
-                answer <- answerOf (keeping name) written result
-                pure answer{fields = if isNothingNew result.change then [] else Kept.changeWritten result.change result.values}
-            -- the answer is in the ledger, and has what the call changed
-            learned ref = do
-                entry <- Kushim.transact ledger (Kushim.get ref)
-                atomically (modifyTVar' values (<> Kept.valuesIn' entry))
-                when (maybe False ((== 0) . (`mod` 50) . (.number)) (Kept.changeIn entry)) do
-                    snapshot <- session.snapshot
-                    known <- readTVarIO values
-                    -- A statement that ended just now has yet to say where its values are.
-                    when (valuesIn snapshot `Set.isSubsetOf` Map.keysSet known) (void (Kushim.transact ledger (Kept.keepWhole branch Kept{snapshot, values = known})))
-        before <- onBranch ledger branch (map (.event.text) <$> Kushim.query (Kushim.newest 1 (ofKind ".session-began")))
-        unless (before == [whole]) do
-            -- the names of what an earlier header imported may be another module's now
-            let leaving = ["Merkavah.Session.leave " <> Text.show (importsOf earlier) <> "\nimport Replumb\nimport Replumb.Introspection\n" <> sessionImport | earlier <- before]
-            statement <- session.start "start" Code{text = Text.unlines (sessionImport : leaving <> [own]) <> header, bindings = []}
-            answer <- settled "start" statement
-            statement.forget
-            if answer.failed
-                then hPutStrLn stderr (Text.unpack ("the session's header failed: " <> answer.output))
-                else Kushim.transact ledger (Kushim.extend branch (Kept.header answer.fields whole)) >>= learned
-        action
-            Calls
-                { run = \ref arguments -> case Aeson.Types.parseEither (Aeson.withObject "arguments" (.: "code")) arguments of
-                    Left why -> pure Answer{failed = True, fields = [], output = Text.pack why}
-                    Right text -> session.start (nameOf ref) Code{text, bindings = []} >>= settled (nameOf ref)
-                , resume = \ref -> session.find (nameOf ref) >>= maybe (elsewhere (nameOf ref) (filter (/= socket) sockets)) (fmap Just . settled (nameOf ref))
-                , forget = \ref answer -> do
-                    session.find (nameOf ref) >>= mapM_ (.forget)
-                    learned answer
-                }
+    first <- present
+    when (first.machine == here) (void (sit first))
+    action
+        Calls
+            { run = \ref arguments -> case Aeson.Types.parseEither (Aeson.withObject "arguments" (.: "code")) arguments of
+                Left why -> pure (failing (Text.pack why))
+                Right text -> started ref text
+            , resume = \ref -> stayAt ref >>= (`found` ref)
+            , forget = \ref answer -> do
+                stay <- stayAt ref
+                at' <- present
+                lookup stay.since <$> readMVar sittings >>= mapM_ \Sitting{session} -> void $ (if stay.machine == here then fmap Right else cutOr) do
+                    session.find (calledBy ref) >>= mapM_ (.forget)
+                    learned session answer
+                -- one that still runs there is found again by itself
+                when (at' /= stay) (rise stay)
+            }
+        `finally` (readMVar sittings >>= mapM_ (cancel . (.holding) . snd))
   where
-    nameOf (Ref text) = text
+    calledBy (Ref text) = text
+    failing output = Answer{failed = True, fields = [], output}
+    fromBefore = "It ran in the session from before your program was updated, so what it bound is lost."
+    fromLeft machine = "Your session has left " <> machine <> " since, so what it bound is lost."
     keeping name = stored ledger <=< zipWithM (\number -> \case Text text -> Text <$> shortened (word (Ref name) <> if number == 0 then "" else "-" <> Text.show number) text; part -> pure part) [0 :: Int ..]
+
+-- | Why the action failed, if it was for the connection.
+cutOr :: IO a -> IO (Either Text a)
+cutOr = tryJust cut
+
+cut :: SomeException -> Maybe Text
+cut failure
+    | Just why <- fromException failure = Just (Text.show (why :: IOException))
+    | Just why <- fromException failure = Just (Text.show (why :: ConnectionFailure))
+    | otherwise = Nothing
+
+-- | A process on another machine that may only just have been started.
+waitingFor :: IO Connection -> Remote.Daemon
+waitingFor connecting = at (go (150 :: Int))
+  where
+    go left = tryJust (\failure -> guard (left > 0) >> cut failure) connecting >>= either (\_ -> threadDelay 200_000 >> go (left - 1)) pure
+
+-- | The agent's ledger as others open it, by the name that it has in the file of known servers.
+servedAs :: Identity -> IO FilePath
+servedAs own = do
+    names <- userDirectory >>= readNames . (</> "known")
+    maybe (throwIO (userError "nobody serves this ledger, as the file of known servers has no name for your identity")) (pure . ("@" <>) . Text.unpack) (names >>= (`nameOf` own))
 
 -- | The program's and the identity's own: a process serves one identity, and the sessions of an updated program don't run in the process of the one before.
 socketOf :: FilePath -> KeyPair -> IO FilePath
@@ -209,12 +303,11 @@ answerOf keep written result = case result.shown of
     printed = Text.dropWhileEnd (== '\n') written
     bound = if null result.bound then "" else "bound " <> Text.intercalate ", " result.bound
 
-answerElsewhere :: (Rich -> IO Text) -> Text -> Replumb.Result -> IO Answer
-answerElsewhere keep written result = do
+-- | The same for one whose session isn't the agent's any more, with what to say if it bound something.
+answerElsewhere :: Text -> (Rich -> IO Text) -> Text -> Replumb.Result -> IO Answer
+answerElsewhere lost keep written result = do
     answer <- answerOf keep written result
     pure Answer{failed = answer.failed, fields = answer.fields, output = Text.intercalate "\n" (filter (/= "") [answer.output, if null result.bound then "" else lost])}
-  where
-    lost = "It ran in the session from before your program was updated, so what it bound is lost."
 
 -- | A value as the model sees it, with its pictures.
 rich :: Display -> Rich

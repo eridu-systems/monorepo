@@ -97,6 +97,7 @@ library
     Merkavah.Refusals
     Merkavah.Replumb
     Merkavah.Replumb.Kept
+    Merkavah.Teleport
     Merkavah.Run
     Merkavah.Skills
     Merkavah.Standing
@@ -126,6 +127,7 @@ library
     Merkavah.Web.X
     Merkavah.Word
   other-modules:
+    Merkavah.Replumb.Away
     Merkavah.Computer.Browser.Accessibility
     Merkavah.Computer.Browser.Keys
     Merkavah.Computer.Browser.Page
