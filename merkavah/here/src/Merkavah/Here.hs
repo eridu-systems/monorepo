@@ -44,7 +44,7 @@ here action = do
 tell :: Mark -> Text -> IO ()
 tell other text = here \ledger Mark{name = own} ->
     Kushim.transact ledger (Kushim.lookup other) >>= \case
-        Nothing -> ioError (userError ("there is no agent " <> Text.unpack other.name <> ": a person who told you something reads what you write as your answer"))
+        Nothing -> ioError (userError ("there is no agent " <> Text.unpack other.name <> ": a person who told you something reads what you write as your answer, and `ask` asks them"))
         Just _ -> embedded ledger text >>= Run.tell ledger other own
 
 -- | Asks the people who look after you something. They see it in hk, and the answer comes as a "told".
