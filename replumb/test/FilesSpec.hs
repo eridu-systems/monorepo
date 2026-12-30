@@ -335,7 +335,7 @@ tests =
             mapM_ (`writeFile` "x") ["a.txt", "b.txt"]
             mkdir "d1" >> mkdir "d2"
             let several operation = Message.severalPaths operation
-            edit "*.txt" "x" "y" `failsWith` several "edit" ["a.txt", "b.txt"]
+            edit "*.txt" [("x", "y")] `failsWith` several "edit" ["a.txt", "b.txt"]
             editAll "*.txt" "x" "y" `failsWith` several "editAll" ["a.txt", "b.txt"]
             view "*.txt" `failsWith` several "view" ["a.txt", "b.txt"]
             size "*.txt" `failsWith` several "size" ["a.txt", "b.txt"]
@@ -412,10 +412,13 @@ tests =
             view "notes/a.txt" >>= (@?= Display.Plain "     1→one\n     2→two\n     3→three\n")
             viewRange "notes/a.txt" 2 2 >>= (@?= "     2→two\n")
             viewRange "notes/a.txt" 0 2 `failsWith` Message.pathFailed "viewRange" "notes/a.txt" (Message.lineRangeInvalid "0" "2")
-            show <$> edit "notes/a.txt" "two" "2" >>= (@?= "notes/a.txt: +1 -1\n@@ -1,3 +1,3 @@\n one\n-two\n+2\n three")
-            edit "notes/a.txt" "zzz" "y" `failsWith` Message.pathFailed "edit" "notes/a.txt" Message.oldTextAbsent
+            show <$> edit "notes/a.txt" [("two", "2")] >>= (@?= "notes/a.txt: +1 -1\n@@ -1,3 +1,3 @@\n one\n-two\n+2\n three")
+            edit "notes/a.txt" [("one", "1"), ("zzz", "y")] `failsWith` Message.pathFailed "edit" "notes/a.txt" (Message.oldTextAbsent "zzz")
+            view "notes/a.txt" >>= (@?= Display.Plain "     1→one\n     2→2\n     3→three\n")
+            _ <- edit "notes/a.txt" [("one", "1"), ("1\n2", "12")]
+            view "notes/a.txt" >>= (@?= Display.Plain "     1→12\n     2→three\n")
             _ <- write "notes/a.txt" "x\nx\n"
-            edit "notes/a.txt" "x" "y" `failsWith` Message.pathFailed "edit" "notes/a.txt" (Message.oldTextRepeated "2")
+            edit "notes/a.txt" [("x", "y")] `failsWith` Message.pathFailed "edit" "notes/a.txt" (Message.oldTextRepeated "x" "2")
             _ <- editAll "notes/a.txt" "x" "y"
             view "notes/a.txt" >>= (@?= Display.Plain "     1→y\n     2→y\n")
             view (literal "nope") `failsWith` Message.pathFailed "view" "nope" Message.doesNotExist
@@ -426,7 +429,7 @@ tests =
             view "cat.txt" >>= (@?= Display.Picture "image/png" "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB")
         , HUnit.testCase "a 400 KB file is edited in the middle with a small diff" $ inTemporaryDirectory \_ -> do
             writeFile "big.txt" (Text.unpack (Text.unlines [Text.pack ("line " <> show n <> " " <> replicate 30 'x') | n <- [1 .. 10000 :: Int]]))
-            change <- edit "big.txt" "line 5000 " "LINE 5000 "
+            change <- edit "big.txt" [("line 5000 ", "LINE 5000 ")]
             length (lines (show change.hunks)) @?= 1 + 3 + 2 + 3
         , HUnit.testCase "Glob composes with <> as pattern text, escaping literals and joining files" $ inTemporaryDirectory \_ -> do
             mkdir "src"

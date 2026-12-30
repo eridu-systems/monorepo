@@ -2,3 +2,4 @@ result
 .hie
 .hiedb
 __pycache__
+.run-tests

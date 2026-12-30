@@ -539,13 +539,13 @@ instance Show Change where
 instance ToDisplay Change where
     toDisplay _ = pure (Plain "")
 
--- | Replaces the one occurrence of the old text with the new.
-edit :: (MonadIO m) => Glob -> Text -> Text -> m Change
-edit glob old new = only "edit" glob >>= \path -> replacing "edit" (== 1) path old new
+-- | Replaces the one occurrence of each old text with the new one: @edit "Main.hs" [("one goat", "two goats"), ("a sack", "nine sacks")]@.
+edit :: (MonadIO m) => Glob -> [(Text, Text)] -> m Change
+edit glob pairs = only "edit" glob >>= \path -> replacing "edit" (== 1) path pairs
 
 -- | Replaces every occurrence of the old text, of which there is at least one.
 editAll :: (MonadIO m) => Glob -> Text -> Text -> m Change
-editAll glob old new = only "editAll" glob >>= \path -> replacing "editAll" (>= 1) path old new
+editAll glob old new = only "editAll" glob >>= \path -> replacing "editAll" (>= 1) path [(old, new)]
 
 -- | Creates the file, and its directories, or replaces its text.
 write :: (MonadIO m) => Glob -> Text -> m Change
@@ -558,12 +558,15 @@ writeTo path@(Path text) new = do
     attempt "write" path (Directory.createDirectoryIfMissing True (FilePath.takeDirectory text) *> Directory.writeFile text (Encoding.encodeUtf8 new))
     pure (Change path (diff old new))
 
-replacing :: (MonadIO m) => String -> (Int -> Bool) -> Path -> Text -> Text -> m Change
-replacing operation acceptable path@(Path text) old new = do
+replacing :: (MonadIO m) => String -> (Int -> Bool) -> Path -> [(Text, Text)] -> m Change
+replacing operation acceptable path@(Path text) pairs = do
     before <- readExisting operation path
-    let occurrences = Text.count old before
-        after = Text.replace old new before
-    Monad.when (occurrences == 0) (refuse operation path Message.oldTextAbsent)
-    Monad.unless (acceptable occurrences) (refuse operation path (Message.oldTextRepeated (Text.pack (show occurrences))))
+    after <- Monad.foldM replaced before pairs
     attempt operation path (Directory.writeFile text (Encoding.encodeUtf8 after))
     pure (Change path (diff before after))
+  where
+    replaced now (old, new) = do
+        let occurrences = Text.count old now
+        Monad.when (occurrences == 0) (refuse operation path (Message.oldTextAbsent old))
+        Monad.unless (acceptable occurrences) (refuse operation path (Message.oldTextRepeated old (Text.pack (show occurrences))))
+        pure (Text.replace old new now)

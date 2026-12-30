@@ -152,12 +152,18 @@ lineRangeInvalid :: Text -> Text -> Text
 lineRangeInvalid from to = "the line range " <> from <> "-" <> to <> " is empty or starts before line 1"
 
 -- | The text to replace isn't in the file.
-oldTextAbsent :: Text
-oldTextAbsent = "the old text does not occur"
+oldTextAbsent :: Text -> Text
+oldTextAbsent old = beginning old <> " does not occur"
 
 -- | The text to replace is in the file more than once.
-oldTextRepeated :: Text -> Text
-oldTextRepeated count = "the old text occurs " <> count <> " times; add context to make it unique, or use editAll"
+oldTextRepeated :: Text -> Text -> Text
+oldTextRepeated old count = beginning old <> " occurs " <> count <> " times; add context to make it unique, or use editAll"
+
+-- | The first line of a text that says something, quoted.
+beginning :: Text -> Text
+beginning text = "\"" <> (if Text.length line > 60 then Text.take 60 line <> "…" else line) <> "\""
+  where
+    line = Text.strip (Text.takeWhile (/= '\n') (Text.stripStart text))
 
 -- | A pattern that finds no path.
 matchesNothing :: Text

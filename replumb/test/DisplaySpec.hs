@@ -44,7 +44,7 @@ tests =
             withLoaded (["import Replumb"] <> rc) \Loaded{repl} -> do
                 let file = Text.pack (show (directory </> "f"))
                 shownOf repl ("write " <> file <> " (\"first\\n\" <> Text.replicate 2000 \"line\\n\")") >>= (@?= Nothing)
-                shownOf repl ("edit " <> file <> " \"first\" \"1st\"") >>= (@?= Nothing)
+                shownOf repl ("edit " <> file <> " [(\"first\", \"1st\")]") >>= (@?= Nothing)
                 shownOf repl ("editAll " <> file <> " \"line\" \"word\"") >>= (@?= Nothing)
         , HUnit.testCase "tuples, lists, Maybe and Either of displayable things stack their parts, and never show a Display's constructors" do
             withLoaded (["import Replumb", "import Replumb.Display", "import Data.Map qualified as Map"] <> rc) \Loaded{repl} -> do
