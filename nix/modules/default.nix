@@ -44,18 +44,28 @@ let
   librariesOf =
     names: lib.filter (package: package.isHaskellLibrary or false) (map (name: scope.${name}) names);
 
-  # The registrations of these packages and of all that they need.
+  # The registrations of these packages and of all that they need, each as `part` of it has them.
   packageDatabase =
-    libraries:
+    part: libraries:
     pkgs.runCommand "packages" { nativeBuildInputs = [ ghc ]; } ''
       mkdir $out
       for package in ${
-        toString (lib.filter (package: package.isHaskellLibrary or false) (lib.closePropagation libraries))
+        toString (
+          map part (
+            lib.filter (package: package.isHaskellLibrary or false) (lib.closePropagation libraries)
+          )
+        )
       }; do
         [ ! -d $package/${packageDirectory} ] || cp -f $package/${packageDirectory}/*.conf $out
       done
       ghc-pkg --package-db=$out recache
     '';
+
+  # What modules are compiled against: whole packages if code of theirs runs meanwhile, and else only the interfaces of ours, which most changes leave as they were.
+  databasesOf = libraries: {
+    database = packageDatabase lib.id libraries;
+    interfaceDatabase = packageDatabase (package: package.interfaces or package) libraries;
+  };
 
   # The Haskell files of a directory, by module.
   sourcesIn =
@@ -93,11 +103,11 @@ let
 
   # What one-shot GHC is given for every module of a package.
   flagsOf =
+    database:
     {
       unit,
       depends,
       extensions,
-      database,
       ...
     }:
     [
@@ -143,7 +153,6 @@ let
     }:
     let
       modules = others // lib.mapAttrs compile sources;
-      flags = flagsOf unit ++ map (plugin: "-fplugin=${plugin}") plugins;
       compile =
         name:
         { text, source }:
@@ -153,11 +162,10 @@ let
               builtins.split "\nimport +(safe +)?(qualified +)?([A-Z][A-Za-z0-9_.]*)" text
             )
           );
+          splices = lib.length (builtins.split "\\$\\(?[a-z(]|\\[[a-zA-Z.]+\\|" text) > 1;
           # What runs while the module is compiled is loaded with all that it needs.
           run =
-            lib.optionals (lib.length (builtins.split "\\$\\(?[a-z(]|\\[[a-zA-Z.]+\\|" text) > 1) (
-              map (import: modules.${import}) imports
-            )
+            lib.optionals splices (map (import: modules.${import}) imports)
             ++ map (plugin: modules.${plugin}) plugins;
         in
         derivation (
@@ -166,9 +174,11 @@ let
             inherit
               name
               source
-              flags
               static
               ;
+            flags =
+              flagsOf (if splices || plugins != [ ] then unit.database else unit.interfaceDatabase) unit
+              ++ map (plugin: "-fplugin=${plugin}") plugins;
             inherit (pkgs.stdenv.hostPlatform) system;
             builder = "${compiler}/bin/compile-module";
             outputs = [
@@ -222,12 +232,13 @@ let
       unit = {
         inherit (base) unit extensions path;
         depends = needed;
-        database =
-          if lib.all (name: lib.elem name base.depends) depends then
-            base.database
-          else
-            packageDatabase (librariesOf needed);
-      };
+      }
+      // (
+        if lib.all (name: lib.elem name base.depends) depends then
+          { inherit (base) database interfaceDatabase; }
+        else
+          databasesOf (librariesOf needed)
+      );
     in
     unit
     // {
@@ -342,7 +353,7 @@ let
           ${lib.optionalString (own.environment != { }) "export ${toString (lib.attrNames own.environment)}"}
           ${lib.optionalString interprets ''
             export NIX_GHC_LIBDIR=${ghc}/${libraryDirectory} GHC_PACKAGE_PATH=${
-              packageDatabase ([ library ] ++ librariesOf extended.depends)
+              packageDatabase lib.id ([ library ] ++ librariesOf extended.depends)
             }:
           ''}${linked}/bin/${name} --color=never "$@"
         '';
@@ -398,8 +409,8 @@ let
   described = {
     inherit unit extensions path;
     depends = depends';
-    database = packageDatabase libraries;
-  };
+  }
+  // databasesOf libraries;
   modules = modulesOf described {
     sources = sourcesIn (root + "/src") // sourcesOf generated;
     inherit embedded;
@@ -412,6 +423,36 @@ let
   '';
   objectsOfC = lib.concatMapStringsSep " " (source: "${fromC}/${baseNameOf source}.o") cSources;
   all = lib.attrValues modules;
+  # The interfaces that modules have as `part`, in $library.
+  copied = part: ''
+    library=$out/${libraryDirectory}/${unit}
+    mkdir -p $library $out/${packageDirectory}
+    for interface in ${toString (map (module: module.${part}) all)}; do
+      path=$library/$(< $interface/path)
+      mkdir -p $(dirname $path)
+      for file in $interface/module.*; do cp --no-preserve=mode $file $path.''${file##*.}; done
+    done
+  '';
+  registered = database: ''
+    needed=()
+    for package in ${toString depends'}; do
+      needed+=($(ghc-pkg --global --package-db=${database} field $package id --simple-output))
+    done
+    cat > $out/${packageDirectory}/${unit}.conf <<EOF
+    name: ${name}
+    version: ${version}
+    visibility: public
+    id: ${unit}
+    key: ${unit}
+    exposed: True
+    exposed-modules: ${toString (lib.attrNames modules)}
+    import-dirs: $library
+    library-dirs: $library
+    dynamic-library-dirs: $library
+    hs-libraries: HS${unit}
+    depends: ''${needed[@]}
+    EOF
+  '';
   library =
     pkgs.runCommandCC unit
       (
@@ -424,6 +465,10 @@ let
           passthru = described // {
             inherit modules objectsOfC;
             isHaskellLibrary = true;
+            # What modules of other packages are compiled against.
+            interfaces = pkgs.runCommand "${unit}-interfaces" (addressed // { nativeBuildInputs = [ ghc ]; }) (
+              copied "interface" + registered described.interfaceDatabase
+            );
             programs = lib.mapAttrs (
               program:
               {
@@ -460,34 +505,12 @@ let
         }
       )
       ''
-        library=$out/${libraryDirectory}/${unit}
-        mkdir -p $library $out/${packageDirectory} $out/nix-support
-        for interface in ${toString (map (module: module.documented) all)}; do
-          path=$library/$(< $interface/path)
-          mkdir -p $(dirname $path)
-          for file in $interface/module.*; do cp --no-preserve=mode $file $path.''${file##*.}; done
-        done
+        ${copied "documented"}
         ${lib.optionalString static "ar qcs $library/libHS${unit}.a ${objectsOf "" all} ${objectsOfC}"}
         ghc -shared -dynamic -this-unit-id ${unit} ${linkedWith described} ${objectsOf "dyn_" all} ${objectsOfC} -o $library/libHS${unit}-ghc${ghc.version}.so
         ${slim "$library/*.so"}
-        needed=()
-        for package in ${toString depends'}; do
-          needed+=($(ghc-pkg --global --package-db=${described.database} field $package id --simple-output))
-        done
-        cat > $out/${packageDirectory}/${unit}.conf <<EOF
-        name: ${name}
-        version: ${version}
-        visibility: public
-        id: ${unit}
-        key: ${unit}
-        exposed: True
-        exposed-modules: ${toString (lib.attrNames modules)}
-        import-dirs: $library
-        library-dirs: $library
-        dynamic-library-dirs: $library
-        hs-libraries: HS${unit}
-        depends: ''${needed[@]}
-        EOF
+        ${registered described.database}
+        mkdir $out/nix-support
         echo ${toString libraries} > $out/nix-support/propagated-build-inputs
       '';
 in
