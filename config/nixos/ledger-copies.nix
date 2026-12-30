@@ -1,4 +1,4 @@
-# A machine's ledgers are copied to another machine as they grow, a second or so behind (Litestream, over ssh), so that no one disk has the only one.
+# A machine's ledgers are copied to another machine as they grow, some ten seconds behind (Litestream, over ssh), so that no one disk has the only one.
 # A service whose ledger is gone starts with the copy: were it to begin a new one, that would take the copy's place.
 {
   config,
@@ -21,6 +21,12 @@ let
   directory = "/data/ledger-copies";
   settings = (pkgs.formats.yaml { }).generate "litestream.yml" {
     logging.level = "warn";
+    # each level sends again what the one before it sent
+    levels = map (interval: { inherit interval; }) [
+      "5m"
+      "1h"
+      "12h"
+    ];
     dbs = lib.mapAttrsToList (service: file: {
       path = file;
       replica = {
@@ -31,6 +37,7 @@ let
         key-path = "/etc/ssh/ssh_host_ed25519_key";
         path = "/copies/${service}";
         auto-recover = true;
+        sync-interval = "10s";
       };
     }) ledgers;
   };
@@ -54,10 +61,14 @@ let
       trap 'rm -f "$CACHE_DIRECTORY"/copy.db*' EXIT
       ledgers=(${lib.escapeShellArgs (lib.attrValues ledgers)})
       for ledger in "''${ledgers[@]}"; do
-        # its service hasn't begun one
-        [ -e "$ledger" ] || { echo "$ledger: isn't there"; continue; }
         copy=$CACHE_DIRECTORY/copy.db
         rm -f "$copy"*
+        if [ ! -e "$ledger" ]; then
+          litestream restore -config ${settings} -if-replica-exists -o "$copy" "$ledger" || failed=1
+          # without a copy either, its service hasn't begun one
+          [ ! -e "$copy" ] || { echo "$ledger: is gone, and has a copy"; failed=1; }
+          continue
+        fi
         before=$(sqlite3 -readonly "$ledger" "select count(*) from kushim_events")
         litestream restore -config ${settings} -o "$copy" "$ledger" || { echo "$ledger: its copy can't be brought back"; failed=1; continue; }
         state=$(sqlite3 "$copy" "pragma quick_check(1)" 2>&1) || true

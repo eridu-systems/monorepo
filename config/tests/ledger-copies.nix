@@ -131,7 +131,7 @@ pkgs.testers.runNixOSTest {
             begin("ask")
 
     with subtest("without its disk, the ledger comes back from the copy, and goes on"):
-        ur.sleep(20)
+        ur.sleep(30)
         ur.crash()
         end()
         written, at = newest()
@@ -141,7 +141,7 @@ pkgs.testers.runNixOSTest {
         there = count()
         behind = at - int(eridu.succeed(f"grep '^{there} ' /root/ask | tail -n 1 | cut -d' ' -f2"))
         print(f"lost disk: {written} written, {there} there, {behind} s behind")
-        assert behind < 10
+        assert behind < 20
         begin("ask")
 
     with subtest("what stands still is copied whole, and the service doesn't start without the copy"):
@@ -149,9 +149,12 @@ pkgs.testers.runNixOSTest {
         end()
         begin("answer")
         written = count()
-        eridu.sleep(10)
+        eridu.sleep(25)
         ur.succeed("systemctl start ledger-copies-check")
         ur.succeed("journalctl -u ledger-copies-check | grep ' in the copy, which is ok'")
+        ur.succeed("systemctl stop board ledger-copies; mv /data/board/ledger.db /data/board/moved")
+        ur.fail("systemctl start ledger-copies-check")
+        ur.succeed("journalctl -u ledger-copies-check | grep 'is gone, and has a copy'")
         ur.crash()
         os.remove(os.path.join(ur.state_dir, "empty0.qcow2"))
         eridu.succeed("systemctl stop sshd.service")
