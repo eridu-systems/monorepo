@@ -1,0 +1,49 @@
+# What gitleaks looks for before main is published (src/Leaks.hs), beside its own rules.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "key-of-32-bytes"
+description = "32 bytes in Base64, as WireGuard's keys are: a hash says what it is before it"
+regex = '''(?:^|[^A-Za-z0-9+/=-])([A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=)(?:$|[^A-Za-z0-9+/=])'''
+entropy = 4
+
+[[rules]]
+id = "password-hash"
+description = "a password as /etc/shadow has it"
+regex = '''\$(?:y|2[aby]|5|6|argon2id?)\$[./A-Za-z0-9$=,+]{20,}'''
+
+[[rules]]
+id = "discord-webhook"
+description = "the address of a webhook, which is all that it takes to post there"
+regex = '''discord(?:app)?\.com/api/webhooks/[0-9]{17,20}/[\w-]{60,}'''
+
+# Keys made up for our tests and config/example, each by itself: a real one beside them is still found.
+[[allowlists]]
+regexes = [
+  '''^4DXVb3vtu1jXsFxpRvMXiXII/0pqvM9EJjMDsUzRK3A=$''',
+  '''^BghwxH1ve5EO5HJXahjoIEzBp0oPJluS3elslLCWCPk=$''',
+  '''^EHimuX\+Q9\+y9s9ctxTJ\+7i2yk6ezfMH0IVOsXyz5yis=$''',
+  '''^GD3BAKm6ObLyCCpR0lb/Zg3Yc5F8at9Pb39G9QOrI0k=$''',
+  '''^HYya9gpvDYI6gMPOtrlS2FuQryANTjKRKHclYozUe7c=$''',
+  '''^JUebU8wizWXgXEIQBhbMgdKbky6833687YKTG2ZeUf8=$''',
+  '''^JhMxQMq5HIgCAVjuTB2v05g74gd6w3db41bmtR5ruDI=$''',
+  '''^M8NGq/J\+f6O9fZ/rDKD1VEBU1YI/11MsR42R1alRBu0=$''',
+  '''^MeEs67A6dpJhVMgwdsK3MgXsfjLjMu6QDAj4LYi5kwU=$''',
+  '''^O7nDmWQEJS\+ktxaEiVdK4Sy4R1etLUfWyalerOTgjMg=$''',
+  '''^Tk9rd4nNFShWvPzTKPJlAUZCkOwxp9uX4MTDoWIG43o=$''',
+  '''^YYl1kU\+WullPkHZTWH3hUyWyPRrlEWWllUy57hkOcnU=$''',
+  '''^cD3lLb1mNCkf7A8cwmXdHTR\+kJ6A8PdRczHMeSjKunk=$''',
+  '''^oOm6/cjmsLNsuvNTlh1kX\+0KhBpPW3T29xSZaYzgz3s=$''',
+  '''^x9avlD/Rg9gAN1Ny97F/0yeau8gkEy5bISYQiNSJHjA=$''',
+  '''^an0therSecret0fNinshubur$''',
+]
+
+# What the rule for API keys takes for one, by its line
+[[allowlists]]
+regexTarget = "line"
+regexes = [
+  '''"entityKey": "[0-9a-z-]{36}"''',
+  '''--property=StandardInput=file:/tmp/shared/key --property=RemainAfterExit=yes''',
+  '''combine :: ML_KEM\.SharedSecret ML_KEM_768 -> X25519\.DhSecret''',
+]

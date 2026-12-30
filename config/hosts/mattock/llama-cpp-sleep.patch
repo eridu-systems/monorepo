@@ -1,0 +1,12 @@
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -1169,6 +1169,9 @@
+     int64_t t_last_load_progress_ms = 0;
+ 
+     void destroy() {
++        slots.clear();
++        prompt_cache.reset();
++
+         spec.reset();
+         spec_init.reset();
+ 

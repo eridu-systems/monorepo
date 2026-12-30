@@ -1,0 +1,82 @@
+cabal-version: 3.0
+name:          replumb-daemon
+version:       0.1.0.0
+synopsis:      The process that replumb's sessions run in
+build-type:    Simple
+
+common shared
+  default-language:   GHC2024
+  default-extensions:
+    BlockArguments
+    DuplicateRecordFields
+    NamedFieldPuns
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+
+  ghc-options:        -Wall
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  exposed-modules:
+    Replumb.Daemon
+    Replumb.Internal.Log
+    Replumb.Internal.Renamed
+    Replumb.Interpreter
+
+  build-depends:
+    , async
+    , base
+    , binary
+    , bytestring
+    , containers
+    , directory
+    , facetious
+    , filepath
+    , ghc
+    , ghc-boot-th
+    , replumb
+    , kushim
+    , replumb-client
+    , serialise
+    , stm
+    , temporary
+    , text
+    , time
+
+executable replumb
+  import:         shared
+  hs-source-dirs: app
+  main-is:        Main.hs
+  ghc-options:    -threaded -rtsopts
+  build-depends:
+    , base
+    , directory
+    , facetious
+    , filepath
+    , network
+    , replumb-daemon
+
+test-suite spec
+  import:         shared
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is:        Main.hs
+  ghc-options:    -threaded -rtsopts "-with-rtsopts=-T"
+  build-depends:
+    , async
+    , base
+    , bytestring
+    , containers
+    , directory
+    , facetious
+    , filepath
+    , kushim
+    , replumb-client
+    , replumb-daemon
+    , tasty
+    , tasty-hunit
+    , temporary
+    , text
+    , time

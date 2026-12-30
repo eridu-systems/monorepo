@@ -1,0 +1,54 @@
+{
+  "t": "GUILD_CREATE",
+  "s": 2,
+  "op": 0,
+  "d": {
+    "id": "1",
+    "name": "Hive",
+    "owner_id": "2",
+    "afk_timeout": 300,
+    "verification_level": 0,
+    "default_message_notifications": 0,
+    "explicit_content_filter": 0,
+    "roles": [],
+    "emojis": [],
+    "features": [],
+    "mfa_level": 0,
+    "system_channel_flags": 0,
+    "premium_tier": 0,
+    "preferred_locale": "en-US",
+    "nsfw_level": 0,
+    "premium_progress_bar_enabled": false,
+    "stickers": [
+      {
+        "id": "3",
+        "name": "RSI",
+        "description": "",
+        "tags": "4",
+        "type": 2,
+        "format_type": 4,
+        "available": true,
+        "guild_id": "1"
+      },
+      {
+        "id": "5",
+        "name": "later",
+        "description": "",
+        "tags": "6",
+        "type": 2,
+        "format_type": 99,
+        "available": true,
+        "guild_id": "1"
+      }
+    ],
+    "joined_at": "2027-01-01T00:00:00.000000+00:00",
+    "large": false,
+    "unavailable": false,
+    "member_count": 1,
+    "members": [],
+    "channels": [],
+    "threads": [],
+    "presences": [],
+    "guild_scheduled_events": []
+  }
+}

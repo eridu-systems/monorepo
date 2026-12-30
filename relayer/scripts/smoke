@@ -1,0 +1,340 @@
+#!/usr/bin/env bash
+# Drives relayer through what its tests can't check, because they run a stand-in for the CLI. That is the login, a history
+# seeded as a transcript (one that has a tool_use and its tool_result), identical tool calls matched in order, the
+# API's own events in a stream, and the keep-warm fork. Every prompt is a line and the model is Haiku, so a run is a
+# dozen short turns of the subscription.
+#
+# For the Gemini models (--model gemini-helium, Antigravity's agy) check a relayer that is running, with --url and
+# --key-file, whose agy has its login (made with HOME=STATE/agy agy): login, seeded, matching and streaming apply
+# as they are (the calls of one model step come one at a time, which matching notes), keep-warm does not (agy has no
+# cache to keep warm), and long-tool checks that a tool result that takes 190 s, past the 180 s that agy gives a call
+# unless it is the patched agy of nix/agy.nix, still reaches the model.
+#
+# usage: smoke [--url URL --key-file FILE] [--oauth-token-file FILE] [--model ID] [--relayer PATH] [--claude PATH]
+#              [--cache-lifetime SECONDS] [CHECK...]
+#
+# With --url and --key-file it checks that running relayer. Without them it starts a relayer of its own for those
+# checks, which needs --oauth-token-file. The keep-warm check always runs against a relayer of its own, with a
+# cache lifetime of --cache-lifetime seconds (40: the fork comes after 36 s and the whole check takes two minutes),
+# and is skipped without --oauth-token-file.
+# CHECK is login, seeded, matching, streaming, keep-warm or long-tool, as many as wanted; the default is all of them but long-tool.
+# Exits 1 if a check failed.
+set -u -o pipefail
+
+usage() {
+  sed -n '/^# usage:/,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2
+  exit 2
+}
+
+url='' key_file='' token_file=''
+model=claude-haiku-5-5 relayer=relayer claude=claude cache_lifetime=40
+while [[ ${1:-} == --* ]]; do
+  [ $# -ge 2 ] || usage
+  case $1 in
+    --url) url=$2 ;;
+    --key-file) key_file=$2 ;;
+    --oauth-token-file) token_file=$2 ;;
+    --model) model=$2 ;;
+    --relayer) relayer=$2 ;;
+    --claude) claude=$2 ;;
+    --cache-lifetime) cache_lifetime=$2 ;;
+    *) usage ;;
+  esac
+  shift 2
+done
+wanted=("$@")
+[ "${#wanted[@]}" -gt 0 ] || wanted=(login seeded matching streaming keep-warm)
+if [ -n "$url$key_file" ]; then
+  [ -n "$url" ] && [ -n "$key_file" ] || usage
+elif [ -z "$token_file" ]; then
+  usage
+fi
+
+tmp=$(mktemp -d)
+pids=()
+cleanup() {
+  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null; done
+  wait 2>/dev/null
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+failures=0
+pass() { printf 'ok    %s\n' "$1"; }
+fail() {
+  printf 'FAIL  %s\n' "$1"
+  failures=$((failures + 1))
+}
+note() { printf 'note  %s\n' "$1"; }
+check() {
+  local description=$1
+  shift
+  if "$@" > /dev/null 2>&1; then pass "$description"; else fail "$description"; fi
+}
+
+snippet() { head -c 400 "$tmp/response" | tr '\n' ' '; }
+text_of() { jq -r '[.content[]? | select(.type == "text") | .text] | join("")' "$tmp/response"; }
+
+# the relayer asked, and the key it takes
+use() {
+  target=$1
+  printf 'x-api-key: %s\n' "$2" > "$tmp/headers"
+}
+
+# reads a request from standard input, without its model and max_tokens, and writes the answer to $tmp/response; prints the HTTP status
+send() {
+  jq -c --arg model "$model" '. + {model: $model, max_tokens: 300}' > "$tmp/request" &&
+    curl -sS --max-time 600 -o "$tmp/response" -D "$tmp/response-headers" -w '%{http_code}' \
+      -H @"$tmp/headers" -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' \
+      --data-binary @"$tmp/request" "$target/v1/messages"
+}
+
+# expect DESCRIPTION STATUS TEXT WORD
+expect() {
+  if [ "$2" = 200 ] && grep -qi -- "$4" <<< "$3"; then
+    pass "$1"
+  else
+    fail "$1 (status $2, wanted $4 in: ${3:-$(snippet)})"
+  fi
+}
+
+# a claude that logs its arguments and, by process, everything it writes, for the checks that look at the CLI itself
+write_wrapper() {
+  local real
+  real=$(command -v "$claude") || {
+    echo "no $claude to run" >&2
+    return 1
+  }
+  # shellcheck disable=SC2016
+  {
+    printf '#!%s\n' "$BASH"
+    printf 'me=$BASHPID\n'
+    printf 'printf "%%s %%s\\n" "$me" "$*" >> %q\n' "$1/args"
+    printf 'exec %q "$@" > >(tee >(sed -u "s/^/$me /" >> %q))\n' "$real" "$1/out"
+  } > "$1/claude"
+  chmod +x "$1/claude"
+}
+
+# start_relayer NAME IDLE-GRACE CACHE-LIFETIME REFRESHES: a relayer of our own on a free port, with a state directory of its own; sets port, key, logs, state
+start_relayer() {
+  local name=$1
+  logs=$tmp/$name-logs
+  state=$tmp/$name-state
+  mkdir -p "$logs" "$state"
+  write_wrapper "$logs" || return 1
+  key=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+  printf '%s\n' "$key" > "$tmp/$name-key"
+  for _ in 1 2 3 4 5; do
+    port=$((20000 + RANDOM % 20000))
+    jq -n --arg state "$state" --arg key "$tmp/$name-key" --arg claude "$logs/claude" --arg token "$(realpath "$token_file")" \
+      --argjson port "$port" --argjson idle "$2" --argjson lifetime "$3" --argjson refreshes "$4" \
+      '{host: "127.0.0.1", port: $port, stateDirectory: $state, keyFile: $key, claude: $claude, agy: "agy",
+        idleGrace: $idle, cacheLifetime: $lifetime, refreshes: $refreshes, toolTimeout: 3600,
+        accounts: [{name: "claude", kind: "claude-code", modelPrefix: "claude-", stateDirectory: $state, oauthTokenFile: $token}]}' > "$tmp/$name.json"
+    "$relayer" serve "$tmp/$name.json" > "$logs/relayer.log" 2>&1 &
+    pids+=("$!")
+    for _ in $(seq 60); do
+      curl -s -o /dev/null "http://127.0.0.1:$port/" && return 0
+      kill -0 "$!" 2> /dev/null || break
+      sleep 0.5
+    done
+  done
+  return 1
+}
+
+check_login() {
+  local status
+  echo "login"
+  status=$(jq -n '{messages: [{role: "user", content: "Reply with the single word PONG."}]}' | send)
+  expect "a one-word question is answered, so the CLI is logged in" "$status" "$(text_of)" PONG
+  status=$(jq -n '{messages: [{role: "user", content: "Reply with the single word PONG."}]}' | send)
+  check "the response has no usage window of the account, only the pool's numbers" bash -c "! grep -qi '^anthropic-ratelimit-' \"$tmp/response-headers\""
+  status=$(curl -sS -o /dev/null -w '%{http_code}' -H 'x-api-key: wrong' -H 'content-type: application/json' --data-binary '{}' "$target/v1/messages")
+  if [ "$status" = 401 ]; then pass "a wrong key is refused"; else fail "a wrong key is refused (status $status)"; fi
+}
+
+lookup='{"name": "lookup", "description": "Looks up the meaning of a code.", "input_schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}}'
+
+check_seeded() {
+  local status
+  echo "seeded transcripts"
+  status=$(jq -n '{messages: [
+      {role: "user", content: "The secret word is KUMQUAT. Say OK."},
+      {role: "assistant", content: "OK"},
+      {role: "user", content: "What is the secret word? Answer with the word only."}]}' | send)
+  expect "a history of text is seeded and the model knows it" "$status" "$(text_of)" KUMQUAT
+
+  status=$(jq -n --argjson tool "$lookup" '{tools: [$tool], system: "Answer from the conversation. Never look a code up twice.", messages: [
+      {role: "user", content: "Look up the code ZX-1 with the lookup tool, then tell me what it means."},
+      {role: "assistant", content: [{type: "tool_use", id: "toolu_smoke_1", name: "lookup", input: {code: "ZX-1"}}]},
+      {role: "user", content: [{type: "tool_result", tool_use_id: "toolu_smoke_1", content: "ZX-1 means ORCHID-4471."}]}]}' | send)
+  expect "a conversation that ends in a tool_use and its tool_result, which the model goes on from" "$status" "$(text_of)" ORCHID-4471
+
+  status=$(jq -n --argjson tool "$lookup" '{tools: [$tool], system: "Answer from the conversation. Never look a code up twice.", messages: [
+      {role: "user", content: "Look up the code ZX-1 with the lookup tool, then tell me what it means."},
+      {role: "assistant", content: [{type: "tool_use", id: "toolu_smoke_1", name: "lookup", input: {code: "ZX-1"}}]},
+      {role: "user", content: [{type: "tool_result", tool_use_id: "toolu_smoke_1", content: "ZX-1 means ORCHID-4471."}]},
+      {role: "assistant", content: "ZX-1 means ORCHID-4471."},
+      {role: "user", content: "Say what ZX-1 means once more, the meaning only."}]}' | send)
+  expect "a transcript with a tool_use and its tool_result in the middle" "$status" "$(text_of)" ORCHID-4471
+}
+
+check_matching() {
+  local status stop uses count=0 parallel=no round text
+  echo "identical tool calls"
+  jq -n '{tools: [{name: "roll", description: "Rolls a die.", input_schema: {type: "object", properties: {die: {type: "integer"}}, required: ["die"]}}],
+      system: "Use the tools exactly as asked.",
+      messages: [{role: "user", content: "Call the roll tool twice, both calls with die 6, in the same turn. When both results are in, answer with the results in the order of the calls, as: first=RESULT second=RESULT."}]}' > "$tmp/conversation"
+  for round in 1 2 3 4 5 6; do
+    status=$(send < "$tmp/conversation")
+    if [ "$status" != 200 ]; then
+      fail "the tool round trip goes on (round $round, status $status: $(snippet))"
+      return
+    fi
+    stop=$(jq -r '.stop_reason' "$tmp/response")
+    [ "$stop" = tool_use ] || break
+    uses=$(jq '[.content[] | select(.type == "tool_use")] | length' "$tmp/response")
+    [ "$uses" -le 1 ] || parallel=yes
+    check "the tools the model calls have their own names, without a prefix" jq -e 'all(.content[] | select(.type == "tool_use"); .name == "roll")' "$tmp/response"
+    jq -c --argjson start "$count" '[.content[] | select(.type == "tool_use")] | to_entries
+        | map({type: "tool_result", tool_use_id: .value.id, content: (["ALPHA-111", "BRAVO-222", "CHARLIE-333", "DELTA-444"][$start + .key])})' "$tmp/response" > "$tmp/results"
+    jq -c --slurpfile response "$tmp/response" --slurpfile results "$tmp/results" \
+      '.messages += [{role: "assistant", content: $response[0].content}, {role: "user", content: $results[0]}]' "$tmp/conversation" > "$tmp/next"
+    mv "$tmp/next" "$tmp/conversation"
+    count=$((count + uses))
+  done
+  text=$(text_of | tr '\n' ' ')
+  if [ "$count" -ge 2 ] && grep -Eq 'ALPHA-111.*BRAVO-222' <<< "$text"; then
+    pass "the results of two identical calls come back in the order of the calls"
+  else
+    fail "the results of two identical calls come back in the order of the calls ($count calls, answer: $text)"
+  fi
+  if [ "$parallel" = yes ]; then pass "the model made both calls in one turn, so the pair was pending together"; else note "the model made its calls one at a time: identical calls pending together weren't exercised, run again"; fi
+}
+
+check_streaming() {
+  local status
+  echo "streamed events"
+  status=$(jq -n '{stream: true, messages: [{role: "user", content: "Say hello in three words."}]}' | send)
+  if [ "$status" != 200 ]; then
+    fail "a streamed request is answered (status $status: $(snippet))"
+    return
+  fi
+  grep '^event: ' "$tmp/response" | cut -c8- > "$tmp/names"
+  grep '^data: ' "$tmp/response" | cut -c7- > "$tmp/data"
+  jq -r '.type' "$tmp/data" > "$tmp/types"
+  check "every event's name is its data's type" cmp "$tmp/names" "$tmp/types"
+  # shellcheck disable=SC2016
+  check "the stream starts with message_start and ends with message_stop" bash -c 'test "$(head -1 "$1")" = message_start && test "$(tail -1 "$1")" = message_stop' _ "$tmp/names"
+  check "message_start has the message and its usage (input, cache write, cache read)" jq -s -e '.[0].message | .role == "assistant" and (.model | length > 0) and ([.usage.input_tokens, .usage.cache_creation_input_tokens, .usage.cache_read_input_tokens] | all(type == "number"))' "$tmp/data"
+  check "the text arrives as text_delta events" jq -s -e 'any(.[]; .type == "content_block_delta" and .delta.type == "text_delta")' "$tmp/data"
+  check "message_delta has the stop reason and the output tokens" jq -s -e '[.[] | select(.type == "message_delta")] | last | .delta.stop_reason == "end_turn" and .usage.output_tokens > 0' "$tmp/data"
+  if [ -n "${target_logs:-}" ]; then
+    check "the CLI wrote the API's events as stream_event lines" jq -s -e 'any(.[]; .type == "stream_event" and .event.type == "message_start")' <(cut -d' ' -f2- "$target_logs/out")
+  fi
+}
+
+transcripts() { find "$state/claude/projects" -name '*.jsonl' 2> /dev/null | wc -l; }
+
+# waits up to SECONDS for the command to succeed
+within() {
+  local deadline=$((SECONDS + $1))
+  shift
+  until "$@"; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 1
+  done
+}
+
+transcripts_are() { [ "$(transcripts)" -eq "$1" ]; }
+nothing_but_the_session_left() { [ -z "$(find "$state/claude/projects" -name '*.jsonl' ! -path "$session_transcript" 2> /dev/null)" ]; }
+process_is_gone() { ! kill -0 "$1" 2> /dev/null; }
+no_claude_left() {
+  local pid
+  while read -r pid _; do
+    ! kill -0 "$pid" 2> /dev/null || return 1
+  done < "$logs/args"
+}
+
+check_long_tool() {
+  local status id
+  echo "a tool result after 190 s"
+  jq -n --argjson tool "$lookup" '{tools: [$tool], system: "Answer from the conversation. Never look a code up twice.", messages: [{role: "user", content: "Look up the code ZX-1 with the lookup tool, then tell me what it means."}]}' > "$tmp/conversation"
+  status=$(send < "$tmp/conversation")
+  if [ "$status" != 200 ] || [ "$(jq -r '.stop_reason' "$tmp/response")" != tool_use ]; then
+    fail "the model calls the lookup tool (status $status: $(snippet))"
+    return
+  fi
+  id=$(jq -r '[.content[] | select(.type == "tool_use")][0].id' "$tmp/response")
+  jq -c --slurpfile response "$tmp/response" --arg id "$id" \
+    '.messages += [{role: "assistant", content: $response[0].content}, {role: "user", content: [{type: "tool_result", tool_use_id: $id, content: "ZX-1 means ORCHID-4471."}]}]' "$tmp/conversation" > "$tmp/next"
+  sleep 190
+  status=$(send < "$tmp/next")
+  expect "the result that came after 190 s reached the model" "$status" "$(text_of)" ORCHID-4471
+}
+
+check_keep_warm() {
+  local status fork_pid
+  echo "keep-warm fork"
+  if [ -z "$token_file" ]; then
+    note "skipped: it starts a relayer of its own, which needs --oauth-token-file"
+    return
+  fi
+  if ! start_relayer warm 3 "$cache_lifetime" 1; then
+    fail "a relayer of its own starts ($(tail -c 300 "$logs/relayer.log"))"
+    return
+  fi
+  use "http://127.0.0.1:$port" "$key"
+  # The prompt has to be past the model's minimum for a cached prefix (a few thousand tokens), or nothing is cached to read.
+  status=$(jq -n '{system: ("Answer briefly. " + ("This sentence only makes the prompt long enough to be cached. " * 800)), messages: [{role: "user", content: "Reply with the single word OK."}]}' | send)
+  if [ "$status" != 200 ]; then
+    fail "the first request is answered (status $status: $(snippet))"
+    return
+  fi
+  pass "the first request is answered, and its process stops after 3 s"
+  session_transcript=$(find "$state/claude/projects" -name '*.jsonl' | head -1)
+  within 150 grep -q -e --fork-session "$logs/args" || {
+    fail "a fork is made within 150 s of the first request"
+    return
+  }
+  fork_pid=$(grep -m1 -e --fork-session "$logs/args" | cut -d' ' -f1)
+  grep "^$fork_pid " "$logs/args" > "$tmp/fork-args"
+  check "the fork resumes the session's transcript" grep -q -e ' --resume=' "$tmp/fork-args"
+  within 60 process_is_gone "$fork_pid" || fail "the fork is stopped within 60 s"
+  grep "^$fork_pid " "$logs/out" | cut -d' ' -f2- > "$tmp/fork-events"
+  check "the fork read the prompt cache (cache read > 0, cache write < cache read)" jq -s -e '[.[] | select(.type == "stream_event" and .event.type == "message_start")] | first | .event.message.usage | .cache_read_input_tokens > 0 and .cache_creation_input_tokens < .cache_read_input_tokens' "$tmp/fork-events"
+  note "the fork's usage: $(jq -s -c '[.[] | select(.type == "stream_event" and .event.type == "message_start")] | first | .event.message.usage' "$tmp/fork-events" 2> /dev/null)"
+  check "the fork was stopped before the model answered (no message_stop, no result)" jq -s -e 'any(.[]; (.type == "stream_event" and .event.type == "message_stop") or .type == "result") | not' "$tmp/fork-events"
+  check "the fork's transcript is gone" within 15 nothing_but_the_session_left
+  check "the session and its transcript go after the last refresh" within 120 transcripts_are 0
+  check "no claude process is left" within 15 no_claude_left
+}
+
+echo "relayer smoke: model $model"
+if [ -n "$url" ]; then
+  use "$url" "$(tr -d '[:space:]' < "$key_file")"
+  echo "target: $url"
+else
+  start_relayer target 60 3600 20 || {
+    echo "no relayer of our own started: $(tail -c 300 "$logs/relayer.log")" >&2
+    exit 1
+  }
+  use "http://127.0.0.1:$port" "$key"
+  target_logs=$logs
+  echo "target: a relayer of our own on port $port"
+fi
+
+for name in "${wanted[@]}"; do
+  case $name in
+    login) check_login ;;
+    seeded) check_seeded ;;
+    matching) check_matching ;;
+    streaming) check_streaming ;;
+    keep-warm) check_keep_warm ;;
+    long-tool) check_long_tool ;;
+    *) usage ;;
+  esac
+done
+
+if [ "$failures" -eq 0 ]; then echo "all checks passed"; else echo "$failures failed"; fi
+[ "$failures" -eq 0 ]

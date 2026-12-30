@@ -1,0 +1,27 @@
+packages: . core native replumb
+-- so that one run says all that is wrong
+keep-going: True
+
+package hekhal
+  -- a static executable makes the interpreter load a second copy of every library: 1.2 GB and 6 s for a window, not 200 MB and 0.2 s
+  executable-dynamic: True
+  ghc-options: -Werror
+
+-- Development builds are unoptimised but for the core, whose layout everything waits for.
+optimization: False
+
+package hekhal-core
+  optimization: True
+  shared: True
+  ghc-options: -Werror
+
+package hekhal-replumb
+  executable-dynamic: True
+  ghc-options: -Werror
+
+package hekhal-native
+  executable-dynamic: True
+  ghc-options: -Werror
+
+program-options
+  ghc-options: -fwrite-ide-info -hiedir=.hie -fkeep-going

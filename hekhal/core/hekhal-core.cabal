@@ -1,0 +1,125 @@
+cabal-version: 3.0
+name:          hekhal-core
+version:       0.1.0
+synopsis:      What hekhal's windows are made of: layout, the cursor, editing and keys, without GHC's library
+build-type:    Simple
+
+common language
+  default-language:   GHC2024
+  default-extensions: PatternSynonyms, BlockArguments, DeriveAnyClass, OverloadedStrings, OverloadedRecordDot, LambdaCase, DuplicateRecordFields, NamedFieldPuns, RecordWildCards
+  ghc-options:        -Wall
+
+library
+  import:            language
+  hs-source-dirs:    src
+  exposed-modules:
+    Hekhal.App
+    Hekhal.Clock
+    Hekhal.LogRow
+    Hekhal.Internal.Body
+    Hekhal.Internal.Dent
+    Hekhal.Internal.Edit
+    Hekhal.Internal.Highlight
+    Hekhal.Internal.Heard
+    Hekhal.Internal.Ink
+    Hekhal.Internal.Kept
+    Hekhal.Internal.Keymap
+    Hekhal.Internal.Lanes
+    Hekhal.Internal.Layout.Document
+    Hekhal.Internal.Layout.Gutter
+    Hekhal.Internal.Layout.Lines
+    Hekhal.Internal.Layout.Node
+    Hekhal.Internal.Layout.Paragraph
+    Hekhal.Internal.Layout.Space
+    Hekhal.Internal.Liquid
+    Hekhal.Internal.Look
+    Hekhal.Internal.Memo
+    Hekhal.Internal.Mercury
+    Hekhal.Internal.Motion
+    Hekhal.Internal.Moving
+    Hekhal.Internal.Native
+    Hekhal.Internal.Numbered
+    Hekhal.Internal.Outline
+    Hekhal.Internal.Place
+    Hekhal.Internal.Pointer
+    Hekhal.Internal.Reading
+    Hekhal.Internal.Select
+    Hekhal.Internal.Running
+    Hekhal.Internal.Shape
+    Hekhal.Internal.Slosh
+    Hekhal.Internal.State
+    Hekhal.Internal.Steps
+    Hekhal.Internal.Turn
+    Hekhal.Internal.Terminal.Stream
+    Hekhal.Internal.Vim
+    Hekhal.Keys
+    Hekhal.Scene
+    Hekhal.Switcher
+    Hekhal.View
+    Hekhal.Widget
+
+  c-sources:         cbits/hekhal_shape.c
+  pkgconfig-depends: harfbuzz
+  build-depends:
+    , aeson
+    , array
+    , async
+    , base
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , hyphenation
+    , kushim
+    , optics-core
+    , dub
+    , stm
+    , text
+    , time
+    , vector
+
+test-suite spec
+  import:         language
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is:        Main.hs
+  ghc-options:    -threaded
+  other-modules:
+    AppSpec
+    CursorSpec
+    DentSpec
+    LanesSpec
+    NativeSpec
+    Pages
+    ReadingSpec
+    RowSpec
+    MercurySpec
+    PointerSpec
+    TypingSpec
+    GutterSpec
+    HeardSpec
+    InkSpec
+    TurnSpec
+    SloshSpec
+    SpaceSpec
+    StateSpec
+
+  build-depends:
+    , aeson
+    , async
+    , base
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , hekhal-core
+    , kushim
+    , dub
+    , QuickCheck
+    , stm
+    , tasty
+    , tasty-hunit
+    , tasty-quickcheck
+    , temporary
+    , text
+    , time

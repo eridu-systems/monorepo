@@ -1,0 +1,176 @@
+cabal-version: 3.0
+name:          hekhal
+version:       0.1.0
+synopsis:      A toolkit for terminal apps made of windows of widgets, with no backend in their views
+build-type:    Simple
+
+common language
+  default-language:   GHC2024
+  -- an extension joins this list, not a LANGUAGE pragma of a module's own
+  default-extensions: PatternSynonyms, QuasiQuotes, TemplateHaskell, BlockArguments, CApiFFI, OverloadedStrings, OverloadedRecordDot, LambdaCase, DuplicateRecordFields, NamedFieldPuns, RecordWildCards
+  ghc-options:        -Wall
+
+library
+  import:          language
+  hs-source-dirs:  src
+  exposed-modules:
+    Hekhal.Cell
+    Hekhal.Clipboard
+    Hekhal.Environment
+    Hekhal.Floating
+    Hekhal.Foreground
+    Hekhal.History
+    Hekhal.Internal.Arrange
+    Hekhal.Internal.Client
+    Hekhal.Internal.Clipboard
+    Hekhal.Internal.Config
+    Hekhal.Internal.Draw
+    Hekhal.Internal.Layout.Justify
+    Hekhal.Internal.Layout.Table
+    Hekhal.Internal.Markdown
+    Hekhal.Internal.Message
+    Hekhal.Internal.Monad
+    Hekhal.Internal.Render
+    Hekhal.Internal.Server
+    Hekhal.Internal.Shell.Attached
+    Hekhal.Internal.Shell.Cells
+    Hekhal.Internal.Shell.Chdir
+    Hekhal.Internal.Spinner.Patterns
+    Hekhal.Internal.Terminal.Emulator
+    Hekhal.Internal.Terminal.Input
+    Hekhal.Internal.Terminal.Foreground
+    Hekhal.Internal.Terminal.Link
+    Hekhal.Internal.Terminal.Pty
+    Hekhal.Internal.Terminal.Window
+    Hekhal.Internal.Width
+    Hekhal.Internal.Wire
+    Hekhal.Layout.Wrap
+    Hekhal.Miller
+    Hekhal.Miller.Navigator
+    Hekhal.Minibuffer
+    Hekhal.Monad
+    Hekhal.Page
+    Hekhal.Path
+    Hekhal.Prompt
+    Hekhal.Shell
+    Hekhal.Shell.Pages
+    Hekhal.Spinner
+    Hekhal.Statement
+    Hekhal.StatusLine
+    Hekhal.Terminal
+    Hekhal.Terminal.Graphics
+    Hekhal.Terminal.Screen
+    Hekhal.Text
+    Hekhal.Terminal.Widget
+    Hekhal.Window
+  -- what apps for terminals import of it
+  reexported-modules: Hekhal.Clock, Hekhal.Keys, Hekhal.View
+  c-sources:         cbits/hekhal_vterm.c
+  pkgconfig-depends: vterm
+  build-depends:
+    , array
+    , async
+    , base64-bytestring
+    , base
+    , binary
+    , bytestring
+    , cmark-gfm
+    , containers
+    , directory
+    , exceptions
+    , filepath
+    , fsnotify
+    , ghc
+    , replumb
+    , hekhal-core
+    , hyphenation
+    , microlens
+    , network
+    , optparse-applicative
+    , dub
+    , process
+    , stm
+    , template-haskell
+    , terminal-size
+    , transformers
+    , time
+    , text
+    , unix
+
+test-suite tests
+  import:         language
+  type:           exitcode-stdio-1.0
+  main-is:        Main.hs
+  hs-source-dirs: test
+  ghc-options:    -threaded -fplugin=Replumb.Internal.Rewrite -rtsopts "-with-rtsopts=-T"
+  build-depends:
+    , async
+    , process
+    , base
+    , directory
+    , filepath
+    , replumb
+    , hekhal
+    , hekhal-core
+    , binary
+    , bytestring
+    , containers
+    , stm
+    , tasty
+    , tasty-quickcheck
+    , microlens
+    , network
+    , dub
+    , QuickCheck
+    , temporary
+    , text
+    , time
+    , unix
+
+test-suite unthreaded
+  import:         language
+  type:           exitcode-stdio-1.0
+  main-is:        Unthreaded.hs
+  hs-source-dirs: test
+  build-depends:
+    , base
+    , hekhal
+    , process
+    , tasty
+    , tasty-hunit
+
+-- The window's client alone, for a program to put in front of its server (`hekhal-server`): it links none of GHC, so it starts at once, which a module or package added here must keep.
+executable hekhal-client
+  import:         language
+  hs-source-dirs: app-client, src
+  main-is:        Main.hs
+  other-modules:
+    Hekhal.Internal.Client
+    Hekhal.Internal.Message
+    Hekhal.Internal.Terminal.Link
+    Hekhal.Internal.Wire
+
+  ghc-options:    -threaded -with-rtsopts=-I0
+  build-depends:
+    , base
+    , binary
+    , bytestring
+    , directory
+    , filepath
+    , network
+    , stm
+    , terminal-size
+    , text
+    , unix
+
+executable hekhal
+  import:         language
+  hs-source-dirs: app
+  -- For how fast a key feels, here and in programs that apps generate (config's apps/hekhal.nix): no idle collection (-I0), which copies the
+  -- whole heap while a key waits, fewer minor collections (-A16m), and the old generation collected without stopping the program (-xn).
+  main-is:        Main.hs
+  ghc-options:    -threaded "-with-rtsopts=-A16m -I0 -xn"
+  build-depends:
+    , base
+    , hekhal
+    , text

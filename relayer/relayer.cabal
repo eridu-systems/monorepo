@@ -1,0 +1,139 @@
+cabal-version: 3.0
+name:          relayer
+version:       0.1.0.0
+synopsis:      Vendor model CLIs behind the Messages API
+build-type:    Simple
+
+common shared
+  default-language:   GHC2024
+  default-extensions:
+    BlockArguments
+    DerivingVia
+    DuplicateRecordFields
+    ImportQualifiedPost
+    LambdaCase
+    LexicalNegation
+    MultiWayIf
+    NamedFieldPuns
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+    QuasiQuotes
+    RecordWildCards
+
+  ghc-options:        -Wall
+  build-depends:
+    , aeson
+    , async
+    , base
+    , bytestring
+    , containers
+    , direct-sqlite
+    , directory
+    , filepath
+    , process
+    , stm
+    , text
+    , time
+    , unix
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  exposed-modules:
+    Relayer.Antigravity.Acp
+    Relayer.Antigravity.Answers
+    Relayer.Antigravity.Conversation
+    Relayer.Antigravity.Options
+    Relayer.Antigravity.Process
+    Relayer.Antigravity.Protobuf
+    Relayer.Antigravity.Response
+    Relayer.Antigravity.Session
+    Relayer.Antigravity.Transcript
+    Relayer.ClaudeCode.Options
+    Relayer.ClaudeCode.Process
+    Relayer.ClaudeCode.Session
+    Relayer.ClaudeCode.Stream
+    Relayer.ClaudeCode.Transcript
+    Relayer.Account
+    Relayer.ChatGPT
+    Relayer.ChatGPT.API
+    Relayer.ChatGPT.Login
+    Relayer.ChatGPT.Request
+    Relayer.ChatGPT.Response
+    Relayer.Configuration
+    Relayer.ConfigurationFile
+    Relayer.Facts
+    Relayer.Journal
+    Relayer.Messages
+    Relayer.Messages.Event
+    Relayer.Prefix
+    Relayer.RateLimits
+    Relayer.Report
+    Relayer.Server
+    Relayer.Session
+    Relayer.Sessions
+    Relayer.ToolBridge
+    Relayer.ToolShim
+
+  other-modules:   Paths_relayer
+  autogen-modules: Paths_relayer
+  build-depends:
+    , case-insensitive
+    , crypton
+    , http-client
+    , http-client-tls
+    , http-types
+    , network
+    , ram
+    , sqlite-simple
+    , temporary
+    , uuid
+    , wai
+    , warp
+    , zstd
+
+executable relayer
+  import:         shared
+  hs-source-dirs: app
+  main-is:        Main.hs
+  ghc-options:    -threaded
+  build-depends:
+    , http-client-tls
+    , optparse-applicative
+    , relayer
+    , warp
+
+test-suite spec
+  import:         shared
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is:        Main.hs
+  ghc-options:    -threaded
+  other-modules:
+    AgySpec
+    AnswersSpec
+    ChatGPTSpec
+    ConversationSpec
+    AccountSpec
+    ClaudeCodeSpec
+    Differential
+    FakeAPI
+    FakeAgy
+    FakeGemini
+    FakeClaude
+    Fixture
+    RelayerSpec
+    ScriptSupport
+  build-tool-depends: relayer:relayer
+  build-depends:
+    , http-client
+    , http-types
+    , relayer
+    , sqlite-simple
+    , tasty
+    , tasty-hunit
+    , temporary
+    , wai
+    , warp
+    , zstd

@@ -1,0 +1,62 @@
+cabal-version: 3.0
+name:          hekhal-replumb
+version:       0.1.0
+synopsis:      Haskell sessions as pages of hekhal's
+build-type:    Simple
+
+common language
+  default-language:   GHC2024
+  default-extensions: BlockArguments, DeriveAnyClass, DuplicateRecordFields, LambdaCase, NamedFieldPuns, NoFieldSelectors, OverloadedRecordDot, OverloadedStrings
+  ghc-options:        -Wall
+
+library
+  import:          language
+  hs-source-dirs:  src
+  exposed-modules:
+    Hekhal.Replumb
+    Hekhal.Replumb.Completion
+    Hekhal.Replumb.Shown
+    Hekhal.Replumb.Talk
+
+  build-depends:
+    , aeson
+    , async
+    , base
+    , bytestring
+    , containers
+    , facetious
+    , filepath
+    , replumb-wire
+    , hekhal-core
+    , network
+    , dub
+    , process
+    , serialise
+    , stm
+    , temporary
+    , text
+    , time
+
+test-suite replumb
+  import:         language
+  type:           exitcode-stdio-1.0
+  main-is:        Main.hs
+  hs-source-dirs: test
+  ghc-options:    -threaded
+  other-modules:
+    ConversationSpec
+    ShownSpec
+
+  build-depends:
+    , async
+    , base
+    , containers
+    , replumb-wire
+    , hekhal-core
+    , hekhal-replumb
+    , dub
+    , stm
+    , tasty
+    , tasty-hunit
+    , temporary
+    , text

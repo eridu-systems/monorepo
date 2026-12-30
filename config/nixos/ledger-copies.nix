@@ -1,0 +1,154 @@
+# A machine's ledgers are copied to another machine as they grow, a second or so behind (Litestream, over ssh), so that no one disk has the only one.
+# A service whose ledger is gone starts with the copy: were it to begin a new one, that would take the copy's place.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  litestream = pkgs.callPackage ../../nix/litestream.nix { };
+  mesh = config.networking.wireguardMesh;
+  me = config.networking.hostName;
+  # who has the copies of whose ledgers
+  keepers = {
+    ur = "eridu";
+    eridu = "ur";
+  };
+  keptHere = lib.filter (host: keepers.${host} == me) (lib.attrNames keepers);
+  ledgers = config.services.ledgerCopies;
+  user = host: "ledgers-of-${host}";
+  directory = "/data/ledger-copies";
+  settings = (pkgs.formats.yaml { }).generate "litestream.yml" {
+    logging.level = "warn";
+    dbs = lib.mapAttrsToList (service: file: {
+      path = file;
+      replica = {
+        type = "sftp";
+        host = "${mesh.hosts.${keepers.${me}}.address}:22";
+        host-key = mesh.hostKeys.${keepers.${me}}.ed25519;
+        user = user me;
+        key-path = "/etc/ssh/ssh_host_ed25519_key";
+        path = "/copies/${service}";
+        auto-recover = true;
+      };
+    }) ledgers;
+  };
+  bringBack = pkgs.writeShellApplication {
+    name = "bring-back-ledger";
+    runtimeInputs = [ litestream ];
+    text = ''
+      [ ! -e "$1" ] || exit 0
+      litestream restore -config ${settings} -if-replica-exists "$1"
+      [ ! -e "$1" ] || chown --reference="$(dirname "$1")" "$1"
+    '';
+  };
+  check = pkgs.writeShellApplication {
+    name = "check-ledger-copies";
+    runtimeInputs = [
+      litestream
+      pkgs.sqlite
+    ];
+    text = ''
+      failed=0
+      trap 'rm -f "$CACHE_DIRECTORY"/copy.db*' EXIT
+      ledgers=(${lib.escapeShellArgs (lib.attrValues ledgers)})
+      for ledger in "''${ledgers[@]}"; do
+        # its service hasn't begun one
+        [ -e "$ledger" ] || { echo "$ledger: isn't there"; continue; }
+        copy=$CACHE_DIRECTORY/copy.db
+        rm -f "$copy"*
+        before=$(sqlite3 -readonly "$ledger" "select count(*) from kushim_events")
+        litestream restore -config ${settings} -o "$copy" "$ledger" || { echo "$ledger: its copy can't be brought back"; failed=1; continue; }
+        state=$(sqlite3 "$copy" "pragma quick_check(1)" 2>&1) || true
+        copied=$(sqlite3 "$copy" "select count(*) from kushim_events" 2>/dev/null) || copied=0
+        echo "$ledger: $before events, $copied in the copy, which is $state"
+        # what came in the last seconds may be missing
+        [ "$state" = ok ] && [ "$((copied + 100))" -ge "$before" ] || failed=1
+      done
+      exit "$failed"
+    '';
+  };
+in
+{
+  options.services.ledgerCopies = lib.mkOption {
+    description = "The files of this machine's ledgers, by the systemd service that each is of.";
+    type = lib.types.attrsOf lib.types.str;
+    default = { };
+  };
+
+  config = lib.mkMerge [
+    (lib.mkIf (ledgers != { }) {
+      systemd.services =
+        lib.mapAttrs (_: file: {
+          after = [ "network-online.target" ];
+          wants = [ "network-online.target" ];
+          serviceConfig = {
+            ExecStartPre = lib.mkBefore [ "+${lib.getExe bringBack} ${file}" ];
+            # the copy of a large ledger takes minutes
+            TimeoutStartSec = "infinity";
+          };
+        }) ledgers
+        // {
+          ledger-copies = {
+            description = "copies this machine's ledgers to ${keepers.${me}}";
+            wantedBy = [ "multi-user.target" ];
+            after = [ "network-online.target" ] ++ map (service: "${service}.service") (lib.attrNames ledgers);
+            wants = [ "network-online.target" ];
+            serviceConfig = {
+              ExecStart = "${lib.getExe litestream} replicate -config ${settings}";
+              Restart = "always";
+              RestartSec = 5;
+              NoNewPrivileges = true;
+              PrivateTmp = true;
+              PrivateDevices = true;
+              ProtectSystem = "strict";
+              ProtectHome = true;
+              ReadWritePaths = map dirOf (lib.attrValues ledgers);
+            };
+          };
+          ledger-copies-check = {
+            description = "brings the copies of this machine's ledgers back beside them, and fails if one is broken or behind";
+            startAt = "09:30";
+            serviceConfig = {
+              Type = "oneshot";
+              ExecStart = lib.getExe check;
+              Nice = 10;
+              CacheDirectory = "ledger-copies-check";
+              CacheDirectoryMode = "0700";
+            };
+          };
+        };
+    })
+    {
+      users.users = lib.listToAttrs (
+        map (host: {
+          name = user host;
+          value = {
+            isSystemUser = true;
+            group = user host;
+            openssh.authorizedKeys.keys = [
+              ''restrict,from="${mesh.hosts.${host}.address}" ${mesh.hostKeys.${host}.ed25519}''
+            ];
+          };
+        }) keptHere
+      );
+      users.groups = lib.genAttrs (map user keptHere) (_: { });
+      systemd.tmpfiles.rules = lib.concatMap (host: [
+        # sshd wants the directories above a login's root to be root's
+        "d ${directory} 0755 root root -"
+        "d ${directory}/${host} 0755 root root -"
+        "d ${directory}/${host}/copies 0700 ${user host} ${user host} -"
+      ]) keptHere;
+      services.openssh.extraConfig = lib.concatMapStrings (host: ''
+        Match User ${user host}
+          ForceCommand internal-sftp
+          ChrootDirectory ${directory}/${host}
+      '') keptHere;
+    }
+    # the hub's sshd has no AllowUsers: one name in it would shut everyone else out
+    (lib.mkIf (keptHere != [ ] && me != mesh.hub) {
+      services.openssh.settings.AllowUsers = map user keptHere;
+    })
+  ];
+}

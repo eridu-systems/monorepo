@@ -1,0 +1,40 @@
+--- a/ui-repolist.c
++++ b/ui-repolist.c
+@@ -32,6 +32,23 @@
+ 	return result;
+ }
+ 
++/* appends the ref HEAD points at, or refs/heads/master when it's detached */
++static void add_head_ref(struct strbuf *ref, const char *repo_path)
++{
++	struct strbuf head = STRBUF_INIT;
++	char *file = xstrfmt("%s/HEAD", repo_path);
++	const char *target;
++
++	if (strbuf_read_file(&head, file, 0) >= 0 &&
++	    skip_prefix(head.buf, "ref: ", &target)) {
++		strbuf_rtrim(&head);
++		strbuf_addstr(ref, target);
++	} else
++		strbuf_addstr(ref, "refs/heads/master");
++	free(file);
++	strbuf_release(&head);
++}
++
+ static int get_repo_modtime(const struct cgit_repo *repo, time_t *mtime)
+ {
+ 	struct strbuf path = STRBUF_INIT;
+@@ -52,8 +69,11 @@
+ 	}
+ 
+ 	strbuf_reset(&path);
+-	strbuf_addf(&path, "%s/refs/heads/%s", repo->path,
+-		    repo->defbranch ? repo->defbranch : "master");
++	strbuf_addf(&path, "%s/", repo->path);
++	if (repo->defbranch)
++		strbuf_addf(&path, "refs/heads/%s", repo->defbranch);
++	else
++		add_head_ref(&path, repo->path);
+ 	if (stat(path.buf, &s) == 0) {
+ 		*mtime = s.st_mtime;
+ 		r->mtime = *mtime;

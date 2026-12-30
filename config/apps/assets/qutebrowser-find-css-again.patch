@@ -1,0 +1,30 @@
+QtWebEngine drops injected scripts while a page is loading and hands back None, which qutebrowser reports as "Unknown error while getting elements"; asking again once the page settles finds them.
+
+diff --git a/qutebrowser/browser/webengine/webenginetab.py b/qutebrowser/browser/webengine/webenginetab.py
+index c199600..5a7697b 100644
+--- a/qutebrowser/browser/webengine/webenginetab.py
++++ b/qutebrowser/browser/webengine/webenginetab.py
+@@ -779,10 +779,21 @@ class WebEngineElements(browsertab.AbstractElements):
+             callback(elem)
+ 
+     def find_css(self, selector, callback, error_cb, *,
+-                 only_visible=False):
++                 only_visible=False, tries=25):
+         js_code = javascript.assemble('webelem', 'find_css', selector,
+                                       only_visible)
+-        js_cb = functools.partial(self._js_cb_multiple, callback, error_cb)
++
++        def ask_again():
++            if not sip.isdeleted(self._tab):
++                self.find_css(selector, callback, error_cb,
++                              only_visible=only_visible, tries=tries - 1)
++
++        def js_cb(js_elems):
++            if js_elems is None and tries > 1:
++                QTimer.singleShot(200, ask_again)
++            else:
++                self._js_cb_multiple(callback, error_cb, js_elems)
++
+         self._tab.run_js_async(js_code, js_cb)
+ 
+     def find_id(self, elem_id, callback):

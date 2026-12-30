@@ -1,0 +1,56 @@
+diff -U3 -r a/src/Discord/Internal/Gateway/EventLoop.hs b/src/Discord/Internal/Gateway/EventLoop.hs
+--- a/src/Discord/Internal/Gateway/EventLoop.hs
++++ b/src/Discord/Internal/Gateway/EventLoop.hs
+@@ -235,10 +235,15 @@
+   msg' <- receiveData conn
+   case eitherDecode msg' of
+     Right msg -> pure msg
+-    Left  err -> do writeChan log ("gateway - received exception [" <> T.pack err <> "]"
+-                                      <> " while decoding " <> TE.decodeUtf8 (BL.toStrict msg'))
++    Left  err -> do writeChan log (decodeFailure err msg')
+                     pure (ParseError (T.pack err))
+ 
++-- | The log line for a payload that didn't decode, with only the payload's start
++decodeFailure :: String -> BL.ByteString -> T.Text
++decodeFailure err payload =
++  "gateway - received exception [" <> T.take 200 (T.pack err) <> "]"
++    <> " while decoding " <> T.take 200 (TE.decodeUtf8 (BL.toStrict payload))
++
+ -- | Infinite loop to send heartbeats to the chan
+ heartbeat :: SendablesData -> IORef (UTCTime, UTCTime) -> IORef Integer -> IO ()
+ heartbeat sendablesData sendTimes seqKey = do
+diff -U3 -r a/src/Discord/Internal/Types/Emoji.hs b/src/Discord/Internal/Types/Emoji.hs
+--- a/src/Discord/Internal/Types/Emoji.hs
++++ b/src/Discord/Internal/Types/Emoji.hs
+@@ -152,16 +152,23 @@
+   = StickerFormatTypePNG
+   | StickerFormatTypeAPNG
+   | StickerFormatTypeLOTTIE
++  | StickerFormatTypeGIF
++  | -- | A format that this library doesn't know
++    StickerFormatTypeOther Int
+   deriving (Show, Read, Eq, Ord, Data)
+ 
+-instance InternalDiscordEnum StickerFormatType where
+-  discordTypeStartValue = StickerFormatTypePNG
+-  fromDiscordType StickerFormatTypePNG = 1
+-  fromDiscordType StickerFormatTypeAPNG = 2
+-  fromDiscordType StickerFormatTypeLOTTIE = 3
+-
+ instance ToJSON StickerFormatType where
+-  toJSON = toJSON . fromDiscordType
++  toJSON format = toJSON $ case format of
++    StickerFormatTypePNG -> 1
++    StickerFormatTypeAPNG -> 2
++    StickerFormatTypeLOTTIE -> 3
++    StickerFormatTypeGIF -> 4
++    StickerFormatTypeOther number -> number
+ 
+ instance FromJSON StickerFormatType where
+-  parseJSON = discordTypeParseJSON "StickerFormatType"
++  parseJSON value = parseJSON value <&> \number -> case number of
++    1 -> StickerFormatTypePNG
++    2 -> StickerFormatTypeAPNG
++    3 -> StickerFormatTypeLOTTIE
++    4 -> StickerFormatTypeGIF
++    _ -> StickerFormatTypeOther number

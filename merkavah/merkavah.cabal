@@ -1,0 +1,312 @@
+cabal-version: 3.0
+name:          merkavah
+version:       0.1.0
+synopsis:      A library for agents to build their own harnesses with
+build-type:    Simple
+extra-source-files:
+  src/Merkavah/Viewing/PDF/symbols.tsv
+  test/recorded/*.html
+  test/recorded/*.json
+
+common shared
+  default-language:   GHC2024
+  default-extensions:
+    AllowAmbiguousTypes
+    BlockArguments
+    DeriveAnyClass
+    DerivingVia
+    DuplicateRecordFields
+    ImportQualifiedPost
+    LambdaCase
+    LexicalNegation
+    MultiWayIf
+    NamedFieldPuns
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+    QuasiQuotes
+    RecordWildCards
+
+  ghc-options:        -Wall
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  c-sources:       cbits/descriptor.c
+  ghc-options:     -haddock
+  exposed-modules:
+    Merkavah
+    Merkavah.Agent
+    Merkavah.Alarm
+    Merkavah.AsJSON
+    Merkavah.Become
+    Merkavah.Channel
+    Merkavah.Computer
+    Merkavah.Computer.Browser
+    Merkavah.Computer.Keys
+    Merkavah.Computer.Screen
+    Merkavah.Computer.Serve
+    Merkavah.Computer.Surface
+    Merkavah.Computer.Words
+    Merkavah.Conversation
+    Merkavah.DevTools
+    Merkavah.Directory
+    Merkavah.Discord
+    Merkavah.Discord.Name
+    Merkavah.Event
+    Merkavah.FFmpeg
+    Merkavah.Fork
+    Merkavah.Fragment
+    Merkavah.Import
+    Merkavah.Import.Reading
+    Merkavah.Inference
+    Merkavah.Inference.ChatCompletions
+    Merkavah.Inference.Message
+    Merkavah.Inference.Messages
+    Merkavah.Inference.Metadata
+    Merkavah.Inference.Metadata.Endpoint
+    Merkavah.Inference.Metadata.Lookup
+    Merkavah.Inference.Metadata.OpenRouter
+    Merkavah.Inference.Picture
+    Merkavah.Inference.Render
+    Merkavah.Inference.Request
+    Merkavah.Inference.Response
+    Merkavah.Inference.ServerSentEvents
+    Merkavah.Inference.UserAgent
+    Merkavah.Inference.Wire
+    Merkavah.KeepWarm
+    Merkavah.Listening
+    Merkavah.Memory.Cut
+    Merkavah.Memory.Folding
+    Merkavah.Memory.Passage
+    Merkavah.Memory.Search
+    Merkavah.Model
+    Merkavah.Moment
+    Merkavah.Movement
+    Merkavah.Picture
+    Merkavah.Pointing
+    Merkavah.Projection
+    Merkavah.Prompt
+    Merkavah.Refusals
+    Merkavah.Replumb
+    Merkavah.Replumb.Kept
+    Merkavah.Run
+    Merkavah.Skills
+    Merkavah.Standing
+    Merkavah.Terminal
+    Merkavah.Tool
+    Merkavah.View
+    Merkavah.Viewing
+    Merkavah.Viewing.PDF
+    Merkavah.Viewing.PDF.Internal.Document
+    Merkavah.Viewing.PDF.Internal.Symbols
+    Merkavah.Viewing.PDF.Internal.Text
+    Merkavah.Viewing.PDF.Internal.Trace
+    Merkavah.WallClock
+    Merkavah.Watch
+    Merkavah.Web.Chromium
+    Merkavah.Web.Fetch
+    Merkavah.Web.HTML
+    Merkavah.Web.HTTP
+    Merkavah.Web.Reddit
+    Merkavah.Web.Rendered
+    Merkavah.Web.Response
+    Merkavah.Web.Search
+    Merkavah.Web.Sites
+    Merkavah.Web.URL
+    Merkavah.Web.Visits
+    Merkavah.Web.X
+    Merkavah.Word
+  other-modules:
+    Merkavah.Computer.Browser.Accessibility
+    Merkavah.Computer.Browser.Keys
+    Merkavah.Computer.Browser.Page
+    Merkavah.Computer.Screen.Accessibility
+    Merkavah.Computer.Screen.Devices
+    Merkavah.Viewing.PDF.Internal.Blocks
+    Merkavah.Viewing.PDF.Internal.Box
+    Merkavah.Viewing.PDF.Internal.Figures
+    Merkavah.Viewing.PDF.Internal.Formula
+    Merkavah.Viewing.PDF.Internal.LaTeX
+    Merkavah.Viewing.PDF.Internal.Lines
+    Merkavah.Viewing.PDF.Internal.Links
+    Merkavah.Viewing.PDF.Internal.Passes
+    Merkavah.Viewing.PDF.Internal.Structure
+    Merkavah.Web.Markdown
+    Paths_merkavah
+  autogen-modules: Paths_merkavah
+  build-depends:
+    , aeson
+    , async
+    , autodocodec
+    , autodocodec-openapi3
+    , base
+    , bytestring
+    , cborg
+    , containers
+    , crypton
+    , dbus
+    , Diff
+    , directory
+    , facetious
+    , file-embed
+    , filepath
+    , haskcord
+    , haskeline
+    , http-client
+    , http-client-tls
+    , http-types
+    , kushim
+    , network
+    , network-uri
+    , nisaba
+    , openapi3
+    , process
+    , ram
+    , regex-tdfa
+    , replumb-client
+    , serialise
+    , sqlite-simple
+    , stm
+    , temporary
+    , text
+    , time
+    , transformers
+    , typed-process
+    , unicode-transforms
+    , unix
+    , wai
+    , warp
+
+-- A made-up ledger, for programs that show one.
+executable demo-ledger
+  import:         shared
+  main-is:        Main.hs
+  hs-source-dirs: demo
+  build-depends:
+    , aeson
+    , base
+    , kushim
+    , merkavah
+    , text
+    , time
+
+-- What agents see of the web and of programs with windows, in processes that can be walled off.
+executable merkavah-windows
+  import:         shared
+  main-is:        Main.hs
+  hs-source-dirs: windows
+  ghc-options:    -threaded
+  build-depends:
+    , aeson
+    , async
+    , base
+    , directory
+    , http-types
+    , merkavah
+    , network
+    , optparse-applicative
+    , unix
+    , wai
+    , warp
+
+-- How many formulas of some PDFs come back the same, and the table that they are read by.
+executable pdf-measure
+  import:         shared
+  main-is:        Measure.hs
+  hs-source-dirs: measure
+  other-modules:
+    Compare
+    Symbols
+    Typeset
+  build-depends:
+    , base
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , merkavah
+    , temporary
+    , text
+    , typed-process
+
+test-suite merkavah-spec
+  import:         shared
+  type:           exitcode-stdio-1.0
+  main-is:        Main.hs
+  hs-source-dirs: test measure
+  ghc-options:    -threaded -rtsopts
+  other-modules:
+    AgentSpec
+    BecomeSpec
+    BrowserSpec
+    ChannelSpec
+    ChromiumSpec
+    Compare
+    CutSpec
+    DirectorySpec
+    DiscordSpec
+    EngineSpec
+    FakeServer
+    FetchSpec
+    ForkSpec
+    Goat
+    HTMLSpec
+    ImportSpec
+    InferSpec
+    KeysSpec
+    MetadataSpec
+    MovementSpec
+    PDFSpec
+    PointingSpec
+    RedditSpec
+    RefusalsSpec
+    SavedSpec
+    ScreenSpec
+    SearchSpec
+    Site
+    SitesSpec
+    SkillsSpec
+    StandingSpec
+    TerminalSpec
+    Typeset
+    ViewingSpec
+    VisitsSpec
+    WallClockSpec
+    WatchSpec
+    WordsSpec
+    XSpec
+  build-depends:
+    , QuickCheck
+    , aeson
+    , async
+    , autodocodec
+    , base
+    , bytestring
+    , cborg
+    , containers
+    , directory
+    , facetious
+    , filepath
+    , haskcord
+    , http-client
+    , http-types
+    , kushim
+    , merkavah
+    , network
+    , process
+    , replumb-client
+    , serialise
+    , sqlite-simple
+    , stm
+    , tasty
+    , tasty-hunit
+    , tasty-quickcheck
+    , template-haskell
+    , temporary
+    , text
+    , time
+    , transformers
+    , typed-process
+    , wai
+    , warp

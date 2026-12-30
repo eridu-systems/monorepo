@@ -1,0 +1,41 @@
+</span><span class="hs-string">&quot;Maybe.fromJust: Nothing&quot;</span></span><span> </span><span class="hs-comment">-- yuck</span><span>
+</span><span id="line-151"></span><span class="annot"><a href="GHC.Internal.Data.Maybe.html#fromJust"><span class="hs-identifier hs-var">fromJust</span></a></span><span> </span><span class="hs-special">(</span><span class="annot"><a href="GHC.Internal.Maybe.html#Just"><span class="hs-identifier hs-type">Just</span></a></span><span> </span><span id="local-6989586621679589811"><span class="annot"><span class="annottext">a
+</span><a href="#local-6989586621679589811"><span class="hs-identifier hs-var">x</span></a></span></span><span class="hs-special">)</span><span> </span><span class="hs-glyph">=</span><span> </span><span class="annot"><span class="annottext">a
+</span><a href="#local-6989586621679589811"><span class="hs-identifier hs-var">x</span></a></span><span>
+</span><span id="line-152"></span><span>
+</span><span id="line-153"></span><span class="hs-comment">-- | The 'fromMaybe' function takes a default value and a 'Maybe'</span><span>
+</span><span id="line-154"></span><span class="hs-comment">-- value.  If the 'Maybe' is 'Nothing', it returns the default value;</span><span>
+</span><span id="line-155"></span><span class="hs-comment">-- otherwise, it returns the value contained in the 'Maybe'.</span><span>
+</span><span id="line-156"></span><span class="hs-comment">--</span><span>
+</span><span id="line-157"></span><span class="hs-comment">-- ==== __Examples__</span><span>
+</span><span id="line-158"></span><span class="hs-comment">--</span><span>
+</span><span id="line-159"></span><span class="hs-comment">-- Basic usage:</span><span>
+</span><span id="line-160"></span><span class="hs-comment">--</span><span>
+</span><span id="line-161"></span><span class="hs-comment">-- &gt;&gt;&gt; fromMaybe &quot;&quot; (Just &quot;Hello, World!&quot;)</span><span>
+</span><span id="line-162"></span><span class="hs-comment">-- &quot;Hello, World!&quot;</span><span>
+</span><span id="line-163"></span><span class="hs-comment">--</span><span>
+</span><span id="line-164"></span><span class="hs-comment">-- &gt;&gt;&gt; fromMaybe &quot;&quot; Nothing</span><span>
+</span><span id="line-165"></span><span class="hs-comment">-- &quot;&quot;</span><span>
+</span><span id="line-166"></span><span class="hs-comment">--</span><span>
+</span><span id="line-167"></span><span class="hs-comment">-- Read an integer from a string using 'GHC.Internal.Text.Read.readMaybe'. If we fail to</span><span>
+</span><span id="line-168"></span><span class="hs-comment">-- parse an integer, we want to return @0@ by default:</span><span>
+</span><span id="line-169"></span><span class="hs-comment">--</span><span>
+</span><span id="line-170"></span><span class="hs-comment">-- &gt;&gt;&gt; import GHC.Internal.Text.Read ( readMaybe )</span><span>
+</span><span id="line-171"></span><span class="hs-comment">-- &gt;&gt;&gt; fromMaybe 0 (readMaybe &quot;5&quot;)</span><span>
+</span><span id="line-172"></span><span class="hs-comment">-- 5</span><span>
+</span><span id="line-173"></span><span class="hs-comment">-- &gt;&gt;&gt; fromMaybe 0 (readMaybe &quot;&quot;)</span><span>
+</span><span id="line-174"></span><span class="hs-comment">-- 0</span><span>
+</span><span id="line-175"></span><span class="hs-comment">--</span><span>
+</span><span id="line-176"></span><span id="local-6989586621679589767"><span class="annot"><a href="GHC.Internal.Data.Maybe.html#fromMaybe"><span class="hs-identifier hs-type">fromMaybe</span></a></span><span>     </span><span class="hs-glyph">::</span><span> </span><span class="annot"><a href="#local-6989586621679589767"><span class="hs-identifier hs-type">a</span></a></span><span> </span><span class="hs-glyph">-&gt;</span><span> </span><span class="annot"><a href="GHC.Internal.Maybe.html#Maybe"><span class="hs-identifier hs-type">Maybe</span></a></span><span> </span><span class="annot"><a href="#local-6989586621679589767"><span class="hs-identifier hs-type">a</span></a></span><span> </span><span class="hs-glyph">-&gt;</span><span> </span><span class="annot"><a href="#local-6989586621679589767"><span class="hs-identifier hs-type">a</span></a></span></span><span>
+</span><span id="line-177"></span><span id="fromMaybe"><span class="annot"><span class="annottext">fromMaybe :: forall a. a -&gt; Maybe a -&gt; a
+</span><a href="GHC.Internal.Data.Maybe.html#fromMaybe"><span class="hs-identifier hs-var hs-var">fromMaybe</span></a></span></span><span> </span><span id="local-6989586621679589812"><span class="annot"><span class="annottext">a
+</span><a href="#local-6989586621679589812"><span class="hs-identifier hs-var">d</span></a></span></span><span> </span><span id="local-6989586621679589813"><span class="annot"><span class="annottext">Maybe a
+</span><a href="#local-6989586621679589813"><span class="hs-identifier hs-var">x</span></a></span></span><span> </span><span class="hs-glyph">=</span><span> </span><span class="hs-keyword">case</span><span> </span><span class="annot"><span class="annottext">Maybe a
+</span><a href="#local-6989586621679589813"><span class="hs-identifier hs-var">x</span></a></span><span> </span><span class="hs-keyword">of</span><span> </span><span class="hs-special">{</span><span class="annot"><span class="annottext">Maybe a
+</span><a href="GHC.Internal.Maybe.html#Nothing"><span class="hs-identifier hs-var">Nothing</span></a></span><span> </span><span class="hs-glyph">-&gt;</span><span> </span><span class="annot"><span class="annottext">a
+</span><a href="#local-6989586621679589812"><span class="hs-identifier hs-var">d</span></a></span><span class="hs-special">;</span><span class="annot"><a href="GHC.Internal.Maybe.html#Just"><span class="hs-identifier hs-type">Just</span></a></span><span> </span><span id="local-6989586621679589814"><span class="annot"><span class="annottext">a
+</span><a href="#local-6989586621679589814"><span class="hs-identifier hs-var">v</span></a></span></span><span>  </span><span class="hs-glyph">-&gt;</span><span> </span><span class="annot"><span class="annottext">a
+</span><a href="#local-6989586621679589814"><span class="hs-identifier hs-var">v</span></a></span><span class="hs-special">}</span><span>
+</span><span id="line-178"></span><span>
+</span><span id="line-179"></span><span class="hs-comment">-- | The 'maybeToList' function returns an empty list when given</span><span>
+</span><span id="line-180"></span><span class="hs-comment">-- 'Nothing' or a singleton list when given 'Just'.</span><span>

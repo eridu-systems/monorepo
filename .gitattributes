@@ -1,0 +1,4 @@
+/LICENSE -diff
+# Pages saved for tests are not our code.
+merkavah/test/recorded/** linguist-vendored
+replumb/test/fixtures/** linguist-vendored

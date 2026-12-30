@@ -1,0 +1,72 @@
+cabal-version: 3.0
+name:          dub
+version:       0.1.0.0
+synopsis:      Markdown, files by their hash, and how values show themselves
+build-type:    Simple
+
+common shared
+  default-language:   GHC2024
+  default-extensions:
+    BlockArguments
+    DerivingVia
+    DuplicateRecordFields
+    ImportQualifiedPost
+    LexicalNegation
+    MultiWayIf
+    NamedFieldPuns
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+    QuasiQuotes
+    RecordWildCards
+
+  ghc-options:        -Wall
+  build-depends:
+    , base
+    , containers
+    , text
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  exposed-modules:
+    Dub
+    Dub.File
+    Dub.Key
+    Dub.Markdown
+    Dub.Markdown.Tree
+    Dub.Picture
+
+  other-modules:
+    Dub.Internal.Markdown
+    Dub.Internal.Parse
+
+  build-depends:
+    , aeson
+    , bytestring
+    , cborg
+    , commonmark
+    , commonmark-extensions
+    , crypton
+    , http-media
+    , parsec
+    , ram
+    , serialise
+
+test-suite spec
+  import:         shared
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is:        Main.hs
+  other-modules:
+    DisplaySpec
+    MarkdownSpec
+    Shared
+    TreeSpec
+
+  build-depends:
+    , QuickCheck
+    , dub
+    , tasty
+    , tasty-hunit
+    , tasty-quickcheck

@@ -1,0 +1,167 @@
+# nixos/ledger-copies.nix and nixos/board.nix: what a ledger said was written is there after a power cut, and after the loss of its disk, but for the last seconds then. Those who use it go on where it is, with nothing twice.
+{
+  pkgs,
+  kushim,
+  merkavah,
+}:
+let
+  keyOf =
+    name:
+    pkgs.runCommand "host-key-${name}" { nativeBuildInputs = [ pkgs.openssh ]; } ''
+      mkdir $out
+      ssh-keygen -q -t ed25519 -N "" -C ${name} -f $out/key
+    '';
+  keys = pkgs.lib.genAttrs [ "ur" "eridu" ] keyOf;
+  compiler = merkavah.legacyPackages.x86_64-linux.ghcWithPackages (p: [
+    p.aeson
+    p.facetious
+    p.kushim
+    p.text
+    p.time
+  ]);
+  users = pkgs.runCommand "ledger-users" { nativeBuildInputs = [ compiler ]; } ''
+    mkdir -p $out/bin
+    ghc -XGHC2024 -XBlockArguments -XDerivingStrategies -XDeriveAnyClass -XOverloadedStrings -XOverloadedRecordDot -XDuplicateRecordFields -XNoFieldSelectors -Wall -Werror -threaded -outputdir . -o $out/bin/ledger-user ${./ledger-copies.hs}
+  '';
+  machine =
+    name:
+    { config, lib, ... }:
+    {
+      imports = [ ../nixos/ledger-copies.nix ];
+      options.networking.wireguardMesh = {
+        address = lib.mkOption { };
+        hub = lib.mkOption { };
+        hosts = lib.mkOption { };
+        hostKeys = lib.mkOption { };
+        tcpPortsFrom = lib.mkOption { };
+      };
+      config = {
+        networking.hostName = name;
+        networking.wireguardMesh = {
+          address = config.networking.primaryIPAddress;
+          hub = "eridu";
+          hosts.ur.address = "192.168.1.2";
+          hosts.eridu.address = "192.168.1.1";
+          hostKeys = lib.mapAttrs (_: key: { ed25519 = lib.trim (builtins.readFile "${key}/key.pub"); }) keys;
+        };
+        networking.firewall.enable = false;
+        services.openssh = {
+          enable = true;
+          hostKeys = [
+            {
+              type = "ed25519";
+              path = "/etc/ssh/ssh_host_ed25519_key";
+            }
+          ];
+        };
+        system.activationScripts.hostKey = ''
+          mkdir -p /etc/ssh
+          install -m 600 ${keys.${name}}/key /etc/ssh/ssh_host_ed25519_key
+        '';
+      };
+    };
+in
+pkgs.testers.runNixOSTest {
+  name = "ledger-copies";
+  globalTimeout = 900;
+  node.specialArgs = { inherit kushim; };
+  nodes.eridu = {
+    imports = [ (machine "eridu") ];
+    environment.systemPackages = [ users ];
+  };
+  nodes.ur = {
+    imports = [
+      (machine "ur")
+      ../nixos/board.nix
+    ];
+    services.board.guests = "/etc/guests";
+    virtualisation.emptyDiskImages = [ 1024 ];
+    virtualisation.fileSystems."/data" = {
+      device = "/dev/vdb";
+      fsType = "btrfs";
+      autoFormat = true;
+      options = [ "compress=zstd:1" ];
+    };
+  };
+  testScript = ''
+    import os
+
+    def arguments(role):
+        return f"{role} 192.168.1.2:7274 /root/key"
+
+    def count():
+        return int(eridu.succeed(f"timeout 60 ledger-user {arguments('count')}"))
+
+    def begin(role):
+        eridu.succeed(f"systemd-run --unit {role} --collect -p StandardOutput=append:/root/{role} -p Restart=always -p RestartSec=1 -p StartLimitIntervalSec=0 /run/current-system/sw/bin/ledger-user {arguments(role)}")
+
+    def end():
+        eridu.succeed("systemctl stop ask answer")
+
+    def newest():
+        return [int(word) for word in eridu.succeed("tail -n 1 /root/ask").split()]
+
+    def served():
+        ur.wait_for_unit("board.service")
+        ur.wait_for_open_port(7274, "192.168.1.2")
+
+    def back():
+        ur.start()
+        served()
+
+    start_all()
+    eridu.wait_for_unit("sshd.service")
+    guest = eridu.succeed(f"ledger-user {arguments('identity')}").strip()
+    ur.succeed(f"echo 'user {guest}' > /etc/guests; sync")
+    served()
+    begin("ask")
+    begin("answer")
+
+    with subtest("a power cut takes nothing that was said to be written"):
+        for _ in range(2):
+            ur.sleep(8)
+            ur.crash()
+            end()
+            written, _ = newest()
+            back()
+            begin("answer")
+            there = count()
+            print(f"power cut: {written} written, {there} there")
+            assert there >= written > 0
+            begin("ask")
+
+    with subtest("without its disk, the ledger comes back from the copy, and goes on"):
+        ur.sleep(20)
+        ur.crash()
+        end()
+        written, at = newest()
+        os.remove(os.path.join(ur.state_dir, "empty0.qcow2"))
+        back()
+        begin("answer")
+        there = count()
+        behind = at - int(eridu.succeed(f"grep '^{there} ' /root/ask | tail -n 1 | cut -d' ' -f2"))
+        print(f"lost disk: {written} written, {there} there, {behind} s behind")
+        assert behind < 10
+        begin("ask")
+
+    with subtest("what stands still is copied whole, and the service doesn't start without the copy"):
+        ur.sleep(5)
+        end()
+        begin("answer")
+        written = count()
+        eridu.sleep(10)
+        ur.succeed("systemctl start ledger-copies-check")
+        ur.succeed("journalctl -u ledger-copies-check | grep ' in the copy, which is ok'")
+        ur.crash()
+        os.remove(os.path.join(ur.state_dir, "empty0.qcow2"))
+        eridu.succeed("systemctl stop sshd.service")
+        ur.start()
+        ur.wait_until_succeeds("journalctl -u board | grep -i 'connection refused'")
+        ur.fail("test -e /data/board/ledger.db")
+        eridu.succeed("systemctl start sshd.service")
+        served()
+        assert count() == written
+        print(ur.succeed("journalctl -u ledger-copies -o cat; ls -laR /data/board | head -50"))
+        print(eridu.succeed("du -sh /data/ledger-copies"))
+  '';
+}

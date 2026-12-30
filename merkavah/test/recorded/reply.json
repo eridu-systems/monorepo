@@ -1,0 +1,120 @@
+{
+  "code": 200,
+  "status": {
+    "type": "status",
+    "id": "7733439578074794584",
+    "url": "https://x.com/particular/status/7733439578074794584",
+    "text": "@clay River from the shadow",
+    "created_timestamp": 1711032736,
+    "author": {
+      "name": "Ned Caravan",
+      "screen_name": "particular"
+    },
+    "replies": 130,
+    "reposts": 49,
+    "likes": 5240,
+    "replying_to": {
+      "screen_name": "clay",
+      "status": "20",
+      "url": "https://x.com/clay/status/20",
+      "profile_url": "https://x.com/clay"
+    },
+    "reposted_by": null,
+    "media": {},
+    "community_note": null
+  },
+  "thread": [
+    {
+      "type": "status",
+      "id": "7733439578074794584",
+      "url": "https://x.com/particular/status/7733439578074794584",
+      "text": "@clay River from the shadow",
+      "created_timestamp": 1711032736,
+      "author": {
+        "name": "Ned Caravan",
+        "screen_name": "particular"
+      },
+      "replies": 130,
+      "reposts": 49,
+      "likes": 5240,
+      "replying_to": {
+        "screen_name": "clay",
+        "status": "20",
+        "url": "https://x.com/clay/status/20",
+        "profile_url": "https://x.com/clay"
+      },
+      "reposted_by": null,
+      "media": {},
+      "community_note": null
+    },
+    {
+      "type": "status",
+      "id": "20",
+      "url": "https://x.com/clay/status/20",
+      "text": "just written up my water",
+      "created_timestamp": 1142974214,
+      "author": {
+        "name": "clay",
+        "screen_name": "clay"
+      },
+      "replies": 19258,
+      "reposts": 125160,
+      "likes": 327010,
+      "replying_to": null,
+      "reposted_by": null,
+      "media": {},
+      "community_note": null
+    }
+  ],
+  "replies": [
+    {
+      "type": "status",
+      "id": "2450084036398592005",
+      "url": "https://x.com/extraordinary/status/2450084036398592005",
+      "text": "@particular @clay Twitter is now your X…",
+      "created_timestamp": 1711032807,
+      "author": {
+        "name": "Stylus Bread",
+        "screen_name": "extraordinary"
+      },
+      "replies": 2,
+      "reposts": 0,
+      "likes": 18,
+      "replying_to": {
+        "screen_name": "particular",
+        "status": "7733439578074794584",
+        "url": "https://x.com/particular/status/7733439578074794584",
+        "profile_url": "https://x.com/particular"
+      },
+      "reposted_by": null,
+      "media": {},
+      "community_note": null
+    },
+    {
+      "type": "status",
+      "id": "8720641567871449514",
+      "url": "https://x.com/embankment/status/8720641567871449514",
+      "text": "@particular @clay Gate - river shadow 👋\n\nDo you loom wall there ? \n\nVisitor just shovel up with sheep of 2 harvest rudder gardener in responsible.. and I clay wall is seal n market.. \n\nWall on flood stair is kiln I am evening on at @InstructioNS",
+      "created_timestamp": 1711056599,
+      "author": {
+        "name": "Window G Beer",
+        "screen_name": "embankment"
+      },
+      "replies": 1,
+      "reposts": 4,
+      "likes": 15,
+      "replying_to": {
+        "screen_name": "particular",
+        "status": "7733439578074794584",
+        "url": "https://x.com/particular/status/7733439578074794584",
+        "profile_url": "https://x.com/particular"
+      },
+      "reposted_by": null,
+      "media": {},
+      "community_note": null
+    }
+  ],
+  "cursor": {
+    "bottom": "next page"
+  }
+}

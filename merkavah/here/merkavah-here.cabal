@@ -1,0 +1,49 @@
+cabal-version: 3.0
+name:          merkavah-here
+version:       0.1.0
+synopsis:      What an agent's statements can do with its ledger, for its Haskell session
+build-type:    Simple
+
+library
+  default-language:   GHC2024
+  default-extensions:
+    BlockArguments
+    DeriveAnyClass
+    DuplicateRecordFields
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+
+  ghc-options:        -Wall -haddock
+  hs-source-dirs:     src
+  exposed-modules:
+    Merkavah.Here
+    Merkavah.Here.Channel
+    Merkavah.Here.Computer
+    Merkavah.Here.Discord
+    Merkavah.Here.View
+    Merkavah.Memory
+    Merkavah.Web
+
+  other-modules:      Merkavah.Here.Pictures
+  build-depends:
+    , base
+    , bytestring
+    , containers
+    , crypton-connection
+    , data-default
+    , directory
+    , filepath
+    , replumb
+    , haskcord
+    , http-client
+    , http-client-tls
+    , kushim
+    , merkavah
+    , process
+    , ram
+    , serialise
+    , text
+    , time
+    , tls
+    , transformers

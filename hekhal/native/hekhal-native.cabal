@@ -1,0 +1,88 @@
+cabal-version: 3.0
+name:          hekhal-native
+version:       0.1.0
+synopsis:      Hekhal in native windows, which need SDL, FreeType and AccessKit
+build-type:    Simple
+extra-source-files:
+  cbits/hekhal_window.h
+  shaders/drop.frag
+
+-- GHC says that Android is Linux, and so does os() then.
+flag android
+  description: For phones
+  default:     False
+  manual:      True
+
+common language
+  default-language:   GHC2024
+  default-extensions: BlockArguments, DuplicateRecordFields, LambdaCase, NamedFieldPuns, OverloadedRecordDot, OverloadedStrings
+  ghc-options:        -Wall
+
+library
+  import:            language
+  hs-source-dirs:    src
+  exposed-modules:   Hekhal Hekhal.Native
+  other-modules:
+    Hekhal.Native.Letters
+    Hekhal.Native.Paint
+    Hekhal.Native.Pool
+    Hekhal.Native.Reader
+    Hekhal.Native.Shader
+    Hekhal.Native.Window
+    Hekhal.TryWindow
+
+  c-sources:         cbits/hekhal_native.c cbits/hekhal_frame.c cbits/hekhal_drop.c cbits/hekhal_pool.c cbits/hekhal_times.c
+  include-dirs:      cbits
+  cc-options:        -O2
+  pkgconfig-depends: sdl3, freetype2
+  build-depends:
+    , aeson
+    , array
+    , base
+    , bytestring
+    , containers
+    , directory
+    , facetious
+    , filepath
+    , hekhal-core
+    , optparse-applicative
+    , dub
+    , serialise
+    , stm
+    , text
+
+  -- A phone's screen reader isn't AccessKit's yet. No Template Haskell runs in a cross build, so there the shader has to be compiled before: cbits/drop.spv.
+  if flag(android)
+    hs-source-dirs: android
+    c-sources:      cbits/hekhal_shader.c
+
+  else
+    hs-source-dirs:  desktop
+    c-sources:       cbits/hekhal_reader.c
+    extra-libraries: accesskit
+    build-depends:
+      , process
+      , template-haskell
+      , temporary
+
+test-suite native
+  import:         language
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is:        Main.hs
+  other-modules:  PoolSpec
+  ghc-options:    -threaded
+  build-depends:
+    , base
+    , bytestring
+    , containers
+    , filepath
+    , hekhal-core
+    , hekhal-native
+    , dub
+    , process
+    , tasty
+    , tasty-hunit
+    , temporary
+    , text
+    , unix

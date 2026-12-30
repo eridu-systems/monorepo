@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Puts this checkout's merkavah where strangers install it from, https://merkavah.eridu.systems. The commit has to be on main.
+# For our machines alone: it is built on mattock, and eridu serves it.
+# usage: config/publish-merkavah
+# Earlier packages stay there, for who is in the middle of a download.
+set -euo pipefail
+[ $# = 0 ] || { sed -n "2,/^[^#]/s/^# //p" "$0"; exit 2; }
+cd "$(dirname "$0")/.."
+git fetch --quiet origin main
+if [ -n "$(git status --porcelain)" ] || ! git merge-base --is-ancestor HEAD origin/main; then
+  echo "publish: only what is on main" >&2
+  exit 1
+fi
+tree=$(nix flake prefetch --json . | jq -r .storePath)
+nix copy --to ssh://mattock "$tree"
+site=$(ssh mattock "build-turn; nix build --no-link --print-out-paths 'path:$tree#packages.x86_64-linux.merkavah-site'")
+copy=$(mktemp -d)
+trap 'rm -rf "$copy"' EXIT
+ssh mattock tar -C "$site" -cf - . | tar -C "$copy" -xf -
+chmod -R u+w "$copy"
+cp merkavah/QUICKSTART.md "$copy/quickstart"
+# the script comes last: it names packages that have to be there
+send() { tar -C "$copy" -cf - "$@" | ssh sudoer@eridu 'sudo mkdir -p /data/merkavah-site && sudo tar -C /data/merkavah-site --no-same-owner --no-same-permissions --touch -xf - && sudo chmod -R a+rX /data/merkavah-site'; }
+send --exclude=./install --exclude=./quickstart .
+send ./quickstart ./install
+curl -fsS https://merkavah.eridu.systems/install | cmp - "$copy/install"
+echo "published $(git rev-parse --short HEAD)"

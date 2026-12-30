@@ -1,0 +1,73 @@
+cabal-version: 3.0
+name:          nisaba
+version:       0.1.0.0
+synopsis:      JSON, YAML, TOML, CSV, XML and HTML as one kind of value
+build-type:    Simple
+
+common shared
+  default-language:   GHC2024
+  default-extensions:
+    BlockArguments
+    DerivingVia
+    DuplicateRecordFields
+    ImportQualifiedPost
+    LexicalNegation
+    MultiWayIf
+    NamedFieldPuns
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+    QuasiQuotes
+    RecordWildCards
+
+  ghc-options:        -Wall
+  build-depends:
+    , aeson
+    , base
+    , text
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  exposed-modules:
+    Nisaba
+    Nisaba.CSV
+    Nisaba.HTML
+    Nisaba.Node
+    Nisaba.Object
+    Nisaba.TOML
+    Nisaba.Value
+    Nisaba.XML
+    Nisaba.YAML
+
+  other-modules:
+    Nisaba.Internal.Number
+    Nisaba.Internal.Parse
+    Nisaba.Internal.Tags
+
+  build-depends:
+    , bytestring
+    , conduit
+    , containers
+    , libyaml
+    , parsec
+    , scientific
+    , tagsoup
+    , toml-parser
+    , transformers
+
+test-suite spec
+  import:         shared
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is:        Main.hs
+  other-modules:
+    FormatsSpec
+    ObjectSpec
+    ValueSpec
+
+  build-depends:
+    , bytestring
+    , nisaba
+    , tasty
+    , tasty-hunit

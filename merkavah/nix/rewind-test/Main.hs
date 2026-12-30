@@ -1,0 +1,95 @@
+-- | An agent's Haskell session over a hundred steps, and then, by another run of this, as it was after the first ten: @rewind-test make LEDGER@, and @rewind-test look LEDGER@.
+module Main (main) where
+
+import Control.Monad (forM_, unless)
+import Data.Aeson (object, (.=))
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Kushim (Entry (..), Ledger, Mark)
+import Kushim qualified
+import Merkavah.Agent (onBranch)
+import Merkavah.Event (result, told)
+import Merkavah.Event qualified as Event
+import Merkavah.Inference (Call (..), CallID (..), Message (ToolCall))
+import Merkavah.Replumb qualified as Replumb
+import Merkavah.Moment (now)
+import Merkavah.Run (fork, withOwnLedger)
+import Merkavah.Tool (Answer (..), Calls (..), Tool (..))
+import System.Environment (getArgs)
+import System.Exit (die)
+
+main :: IO ()
+main =
+    getArgs >>= \case
+        ["make", path] -> withOwnLedger path \ledger -> running ledger "main" \run -> forM_ steps \step -> run step >>= holds False []
+        ["look", path] -> withOwnLedger path look
+        _ -> die "usage: rewind-test make|look LEDGER"
+
+steps :: [Text]
+steps =
+    [ "import Barley\nimport Codec.Serialise (Serialise)\nimport Data.ByteString (ByteString)\nimport Data.IORef\nimport Data.Time (UTCTime (..), fromGregorian)\nimport GHC.Generics (Generic)"
+    , "data Jar = Jar {size :: Int, label :: Text} deriving (Show, Generic)\ninstance Serialise Jar"
+    , "jar <- pure (Jar 3 \"beer\")\ndata Lid = Lid {turns :: Int} deriving Show\nlids <- pure [Lid 4]"
+    , "let f x = x + 1 :: Int"
+    , "let g y = f (f y)"
+    , "field <- pure (Field {width = 2, depth = 5})"
+    , "sack <- pure (harvest field)\ntime <- pure (UTCTime (fromGregorian 2026 12 24) 60)\nbytes <- pure (\"barley\" :: ByteString)\nperhaps <- pure (Just 5 :: Maybe Int)"
+    , "let yield = weigh . harvest"
+    , "let heavy = weigh sack"
+    , "count <- newIORef (0 :: Int)"
+    ]
+        <> [Text.replace "N" (Text.pack (show step)) "data Jar = Jar {label :: Text, size :: Int} deriving (Show, Generic)\ninstance Serialise Jar\njar <- pure (Jar \"N\" N)\nlet f x = x * N :: Int" | step <- [11 .. 120 :: Int]]
+
+look :: Ledger -> IO ()
+look ledger = do
+    said <- onBranch ledger "main" (Kushim.query (Kushim.ofKind "told"))
+    -- what was said for the eleventh step is the last event before it
+    fork ledger "main" (Just (said !! 10).ref) "past" "What did you have?"
+    running ledger "past" \run -> do
+        run "codeOf \"weigh sack\"" >>= holds False ["let heavy = weigh sack"]
+        -- the earlier call is only in the ledger, and what it uses, which this doesn't mention, is still to be brought back
+        run "againIn \"let\" \"vy = weigh\" \"ps = weigh\"\nheaps" >>= holds False ["10000"]
+        run "(g 1, f 1)" >>= holds False ["3\n2"]
+        run "jar" >>= holds False ["size = 3", "beer"]
+        run "lids" >>= holds False ["turns = 4"]
+        run "(sack, time, bytes, perhaps)" >>= holds False ["Sack 10", "2026-12-24 00:01:00", "barley", "Just 5"]
+        -- compiled anew, it gives what the library gives by now
+        run "heavy" >>= holds False ["10000"]
+        run "field" >>= holds True ["field's type has changed since it was saved"]
+        run "yield" >>= holds True ["it no longer compiles:", "let yield = weigh . harvest", "harvest is not in scope"]
+        run "putStrLn \"rye\"\ntoast <- pure (\"barley bread\" :: Text)\ntoast" >>= holds False ["rye\nbarley bread"]
+        run "again \"oats\" \"goose\"" >>= holds True ["\"oats\" is in it 0 times, so nothing ran:\nputStrLn"]
+        run "again \"t\" \"goose\"" >>= holds True ["times, so nothing ran"]
+        run "again \"barley\" \"goose\"" >>= holds False ["rye\ngoose bread"]
+        run "toast" >>= holds False ["goose bread"]
+        run "againIn \"goose bread\" \"goose\" \"duck\"" >>= holds False ["rye\nduck bread"]
+        run "again \"duck\" \"swan\"" >>= holds False ["rye\nswan bread"]
+        run "codeOf \"goose bread\"" >>= holds False ["toast <- pure (\"goose bread\" :: Text)"]
+        run "outputOf \"goose bread\"" >>= holds False ["rye\ngoose bread"]
+        run "codeOf \"goose bread\" >>= runInput . Text.replace \"rye\" \"oats\"" >>= holds False ["oats\ngoose bread"]
+        run "codeOf \"no such words\"" >>= holds True ["no earlier call has \"no such words\""]
+        run "readIORef count" >>= holds True ["stayed in the session that bound it: count <- newIORef (0 :: Int)"]
+        run "data Press = Press (Int -> Int)\ninstance Show Press where show _ = \"a press\"\npress <- pure (Press id)" >>= holds False ["press can't be saved, and lasts as long as this session's process."]
+        run "import Merkavah.Memory qualified as Memory" >>= holds False []
+        -- what the agent writes for itself is found again, where a note of the program's would not be
+        run "wrote \"the reed of Marduk\"\n()" >>= holds False []
+        run "fmap (any ((\"the reed of Marduk\" ==) . (.text))) (Memory.search \"Marduk\")" >>= holds False ["True"]
+    running ledger "main" \run -> run "(jar, f 1, g 1)" >>= holds False ["size = 120", "120", "3"]
+
+holds :: Bool -> [Text] -> Answer -> IO ()
+holds failing parts Answer{failed, output} =
+    unless (failed == failing && all (`Text.isInfixOf` output) parts) (die ("expected " <> show parts <> ", failed: " <> show failing <> "\nbut got: " <> Text.unpack output))
+
+-- | Runs code on the branch, as the calls of an agent's model do.
+running :: Ledger -> Mark -> ((Text -> IO Answer) -> IO a) -> IO a
+running ledger branch action = do
+    Tool{opened} <- Replumb.tool "import Merkavah.Here" []
+    opened ledger branch \calls -> action \code -> do
+        at <- now
+        said <- Kushim.transact ledger (Kushim.extend branch (told "the check" at code))
+        let arguments = object ["code" .= code]
+        ref <- maybe (die "a call is an event") (Kushim.transact ledger . Kushim.extend branch) (Event.output said (ToolCall Call{callID = CallID "", tool = "haskell", arguments}))
+        answer <- calls.run ref arguments
+        -- what the call changed in the session is in its result
+        _ <- Kushim.transact ledger (Kushim.extend branch (result ref "" at False answer.failed answer.fields answer.output))
+        answer <$ calls.forget ref ref

@@ -1,0 +1,13 @@
+cabal-version: 3.0
+name:          barley
+version:       VERSION
+build-type:    Simple
+
+library
+  default-language:   GHC2024
+  default-extensions: DeriveAnyClass DuplicateRecordFields OverloadedRecordDot
+  exposed-modules:    Barley
+  other-modules:      Barley.Hidden
+  build-depends:
+    , base
+    , serialise

@@ -1,0 +1,13 @@
+packages: .
+
+-- Development builds are unoptimised; `nix build` of the package stays optimised.
+-- Pass `--enable-optimization` to build optimised here.
+optimization: False
+
+package nisaba
+  tests: True
+  ghc-options: -Werror
+
+-- Terse diagnostics, which agents read: the location and the message, without the quoted source line and caret.
+program-options
+  ghc-options: -fwrite-ide-info -hiedir=.hie -fno-diagnostics-show-caret -fprint-error-index-links=never -fhide-source-paths -fkeep-going

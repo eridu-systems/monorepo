@@ -1,0 +1,118 @@
+cabal-version: 3.0
+name:          kushim
+version:       0.1.0.0
+synopsis:      A ledger of events in one SQLite file, and streams of what is appended to it
+build-type:    Simple
+
+common shared
+  default-language:   GHC2024
+  default-extensions:
+    AllowAmbiguousTypes
+    BlockArguments
+    DeriveAnyClass
+    DerivingVia
+    DuplicateRecordFields
+    ImportQualifiedPost
+    LambdaCase
+    LexicalNegation
+    MultiWayIf
+    NamedFieldPuns
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+    QuasiQuotes
+    RecordWildCards
+
+  ghc-options:        -Wall
+  build-depends:
+    , aeson
+    , async
+    , base
+    , sqlite-simple
+    , text
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  c-sources:       cbits/authorize.c
+  exposed-modules:
+    Kushim
+    Kushim.Event
+    Kushim.Internal.Changes
+    Kushim.Internal.Condition
+    Kushim.Internal.Database
+    Kushim.Internal.Execution
+    Kushim.Internal.Guard
+    Kushim.Internal.Payload
+    Kushim.Internal.Protocol
+    Kushim.Internal.Remote
+    Kushim.Internal.Transaction
+    Kushim.Internal.Views
+    Kushim.Remote
+    Kushim.Stream
+    Kushim.Where
+
+  build-depends:
+    , blake3
+    , cborg
+    , bytestring
+    , containers
+    , direct-sqlite
+    , directory
+    , facetious
+    , linux-inotify
+    , serialise
+    , stm
+    , time
+    , transformers
+    , unix
+
+executable kushim
+  import:         shared
+  hs-source-dirs: app
+  main-is:        Main.hs
+  -- No collection while idle, as it mostly is.
+  ghc-options:    -threaded "-with-rtsopts=-N2 -I0"
+  build-depends:
+    , facetious
+    , filepath
+    , kushim
+    , optparse-applicative
+    , unix
+
+test-suite spec
+  import:         shared
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is:        Main.hs
+  ghc-options:    -threaded
+  other-modules:
+    BodySpec
+    FollowSpec
+    ForkSpec
+    IncludeSpec
+    ModeSpec
+    QuerySpec
+    RemoteSpec
+    RetrySpec
+    ServiceSpec
+    StreamSpec
+    Support
+    TransactionSpec
+
+  build-depends:
+    , QuickCheck
+    , bytestring
+    , containers
+    , facetious
+    , filepath
+    , kushim
+    , network
+    , process
+    , serialise
+    , tasty
+    , tasty-hunit
+    , tasty-quickcheck
+    , temporary
+    , time
+    , unix

@@ -1,0 +1,42 @@
+cabal-version: 3.0
+name:          replumb-client
+version:       0.1.0.0
+synopsis:      Haskell sessions that run elsewhere and can be made again from a snapshot, for programs that do without GHC
+build-type:    Simple
+
+common shared
+  default-language:   GHC2024
+  default-extensions:
+    BlockArguments
+    DeriveAnyClass
+    DuplicateRecordFields
+    NamedFieldPuns
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+
+  ghc-options:        -Wall
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  exposed-modules:
+    Replumb.Client
+    Replumb.Protocol
+    Replumb.Remote
+    Replumb.Snapshot
+
+  build-depends:
+    , aeson
+    , async
+    , base
+    , blake3
+    , bytestring
+    , containers
+    , facetious
+    , replumb-wire
+    , kushim
+    , network
+    , process
+    , serialise
+    , text

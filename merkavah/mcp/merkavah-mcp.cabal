@@ -1,0 +1,104 @@
+cabal-version: 3.0
+name:          merkavah-mcp
+version:       0.1.0
+synopsis:      MCP servers for Merkavah's agents: their tools as functions of the Haskell session, and what they push as events
+build-type:    Simple
+
+common shared
+  default-language:   GHC2024
+  default-extensions:
+    BlockArguments
+    DeriveAnyClass
+    DuplicateRecordFields
+    NamedFieldPuns
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+
+  ghc-options:        -Wall
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  ghc-options:     -haddock
+  exposed-modules:
+    Merkavah.MCP
+    Merkavah.MCP.Allowance
+    Merkavah.MCP.Call
+    Merkavah.MCP.Check
+    Merkavah.MCP.Connection
+    Merkavah.MCP.Content
+    Merkavah.MCP.Module
+    Merkavah.MCP.OAuth
+    Merkavah.MCP.Schema
+    Merkavah.MCP.Server
+    Merkavah.MCP.Session
+    Merkavah.MCP.Wire
+
+  build-depends:
+    , aeson
+    , array
+    , async
+    , base
+    , bytestring
+    , case-insensitive
+    , containers
+    , crypton
+    , directory
+    , facetious
+    , filepath
+    , replumb
+    , http-client
+    , http-client-tls
+    , http-types
+    , kushim
+    , merkavah-here
+    , merkavah
+    , network
+    , network-uri
+    , nisaba
+    , process
+    , ram
+    , replumb-client
+    , scientific
+    , serialise
+    , stm
+    , text
+    , time
+    , transformers
+    , unix
+    , websockets
+
+test-suite merkavah-mcp-spec
+  import:         shared
+  type:           exitcode-stdio-1.0
+  main-is:        Main.hs
+  hs-source-dirs: test
+  ghc-options:    -threaded -rtsopts
+  other-modules:
+    FakeMCP
+    OAuthSpec
+    SchemaSpec
+    ServerSpec
+
+  build-depends:
+    , aeson
+    , async
+    , base
+    , bytestring
+    , directory
+    , filepath
+    , http-client
+    , http-types
+    , kushim
+    , merkavah-mcp
+    , merkavah
+    , nisaba
+    , tasty
+    , tasty-hunit
+    , temporary
+    , text
+    , wai
+    , wai-websockets
+    , warp
+    , websockets

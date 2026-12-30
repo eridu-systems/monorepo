@@ -1,0 +1,29 @@
+diff -ru mold-orig/src/input_files.rs mold-src/src/input_files.rs
+--- mold-orig/src/input_files.rs
++++ mold-src/src/input_files.rs
+@@ -3080,21 +3080,11 @@
+                 E::read_u16(&vers[i]) & !(VERSYM_HIDDEN as u16)
+             };
+ 
+-            // A version index of 0 (VER_NDX_LOCAL) is valid only for unversioned
+-            // undefined symbols. A symbol that's actually local to a DSO doesn't
+-            // appear in .dynsym in the first place, so index 0 on a defined
+-            // symbol is ill-formed. GNU ld briefly emitted it
+-            // (https://sourceware.org/bugzilla/show_bug.cgi?id=33577). We used
+-            // to silently ignore such symbols, which turned into confusing
+-            // "undefined symbol" errors down the line. Reject the file instead,
+-            // like lld.
++            // GNU gold writes VER_NDX_LOCAL for every defined symbol that has no
++            // version of its own, as soon as the library has any version
++            // information at all (a verneed on glibc is enough). Take such a
++            // symbol as unversioned, like ld.so does.
+             if ver as u32 == VER_NDX_LOCAL {
+-                if !esym.is_undef() {
+-                    fatal!(
+-                        "{self}: invalid version index 0 for defined symbol {}",
+-                        util::display(cstr_at(self.base.symbol_strtab, esym.st_name() as usize))
+-                    );
+-                }
+                 ver = VER_NDX_GLOBAL as u16;
+             }
+ 
