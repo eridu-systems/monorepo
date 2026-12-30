@@ -16,7 +16,9 @@ let
     ${lib.concatMapStrings (package: ''
       ghc --make -j -no-link -dynamic -outputdir .compiled/${package.pname} -fwrite-ide-info -hiedir .hie \
         -fno-diagnostics-show-caret -fprint-error-index-links=never -fkeep-going \
-        -X${dialect.language} ${toString (map (extension: "-X${extension}") (dialect.extensions ++ package.extensions))} ${toString dialect.ghcOptions} \
+        -X${dialect.language} ${
+          toString (map (extension: "-X${extension}") (dialect.extensions ++ package.extensions))
+        } ${toString dialect.ghcOptions} \
         ${toString (map (other: "-i${sources other}/src") packages)} -i${sources package}/test \
         $(find ${sources package}/src ${
           lib.optionalString (package.tests != { }) "${sources package}/test"

@@ -9,8 +9,8 @@ in
   packages.x86_64-linux.default = pkgs.haskellPackages.${lib.head names};
   # The scripts of the tests, by name.
   tests.x86_64-linux = lib.concatMapAttrs (_: package: package.tests) of';
-  checks.x86_64-linux = lib.mapAttrs' (name: package: lib.nameValuePair "${name}-spec" package.tested) (
-    lib.filterAttrs (_: package: package.tests != { }) of'
-  );
+  checks.x86_64-linux = lib.mapAttrs' (
+    name: package: lib.nameValuePair "${name}-spec" package.tested
+  ) (lib.filterAttrs (_: package: package.tests != { }) of');
   devShells.x86_64-linux.default = import ./shell.nix pkgs { packages = lib.attrValues of'; };
 }

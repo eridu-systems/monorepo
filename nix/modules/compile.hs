@@ -57,15 +57,16 @@ main = do
     createDirectoryIfMissing True (takeDirectory ("build" </> path))
     compiled <- compile (flags <> ["-ibuild", "-odir", "build", "-hidir", "build"]) file
     traverse_ createDirectory [interface, object, documented]
-    mentioned <- Set.unions <$> forM ways \way -> do
-        let profile = if way == "dyn_" then compiled{profileWays = addWay WayDyn (profileWays compiled)} else compiled
-            suffix = way <> "hi"
-        cache <- initNameCache 'r' knownKeyNames
-        whole <- withoutHistory <$> readBinIface profile cache IgnoreHiWay QuietBinIFace ("build" </> path <.> suffix)
-        writeBinIface profile QuietBinIFace NormalCompression (documented </> "module" <.> suffix) whole
-        writeBinIface profile QuietBinIFace NormalCompression (interface </> "module" <.> suffix) (set_mi_docs Nothing whole)
-        named <- moduleEnvKeys <$> readMVar cache.nsNames
-        pure (Set.fromList (map (moduleNameSlashes . moduleName) (named <> dep_orphs (mi_deps whole) <> dep_finsts (mi_deps whole))))
+    mentioned <-
+        Set.unions <$> forM ways \way -> do
+            let profile = if way == "dyn_" then compiled{profileWays = addWay WayDyn (profileWays compiled)} else compiled
+                suffix = way <> "hi"
+            cache <- initNameCache 'r' knownKeyNames
+            whole <- withoutHistory <$> readBinIface profile cache IgnoreHiWay QuietBinIFace ("build" </> path <.> suffix)
+            writeBinIface profile QuietBinIFace NormalCompression (documented </> "module" <.> suffix) whole
+            writeBinIface profile QuietBinIFace NormalCompression (interface </> "module" <.> suffix) (set_mi_docs Nothing whole)
+            named <- moduleEnvKeys <$> readMVar cache.nsNames
+            pure (Set.fromList (map (moduleNameSlashes . moduleName) (named <> dep_orphs (mi_deps whole) <> dep_finsts (mi_deps whole))))
     forM_ [interface, object, documented] \output -> writeFile (output </> "path") path
     writeFile (interface </> "mentioned") (unlines (Map.elems (Map.restrictKeys visible mentioned)))
     forM_ ways \way -> copyFile ("build" </> path <.> (way <> "o")) (object </> name <.> (way <> "o"))

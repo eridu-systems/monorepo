@@ -161,7 +161,12 @@ let
         derivation (
           addressed
           // {
-            inherit name source flags static;
+            inherit
+              name
+              source
+              flags
+              static
+              ;
             inherit (pkgs.stdenv.hostPlatform) system;
             builder = "${compiler}/bin/compile-module";
             outputs = [
@@ -200,9 +205,7 @@ let
       }
     );
 
-  objectsOf =
-    way:
-    lib.concatMapStringsSep " " (module: "${module.object}/${module.name}.${way}o");
+  objectsOf = way: lib.concatMapStringsSep " " (module: "${module.object}/${module.name}.${way}o");
 
   # More modules beside a library's own, which they may import, for its programs and tests.
   extend =
@@ -337,8 +340,8 @@ let
     else
       lib.genAttrs specs (
         spec:
-        script spec
-          (extend extended {
+        script spec (
+          extend extended {
             sources = sourcesOf {
               Main = ''
                 module Main (main) where
@@ -350,7 +353,8 @@ let
                 main = ${if extended.modules ? Suite then "suite" else "Suite.defaultMain"} tests
               '';
             };
-          })
+          }
+        )
       );
 
   # One runs again only if what it is linked from changed.
@@ -363,110 +367,114 @@ let
 in
 # The library of the package in the directory, registered as those of nixpkgs are, with its `programs`, its `tests` as scripts, and `tested`, which has run them.
 name: root:
-    {
-      depends,
-      extensions ? [ ],
-      generated ? { },
-      embedded ? { },
-      path ? [ ],
-      cSources ? [ ],
-      programs ? { },
-      tests ? null,
-    }:
-    let
-      version = "0.1.0.0";
-      unit = "${name}-${version}";
-      depends' = [ "base" ] ++ depends;
-      libraries = librariesOf depends';
-      described = {
-        inherit unit extensions path;
-        depends = depends';
-        database = packageDatabase libraries;
-      };
-      modules = modulesOf described {
-        sources = sourcesIn (root + "/src") // sourcesOf generated;
-        inherit embedded;
-      };
-      fromC = pkgs.runCommandCC "${name}-c" addressed ''
-        mkdir $out
-        ${lib.concatMapStrings (source: "$CC -O2 -fPIC -c ${source} -o $out/${baseNameOf source}.o\n") cSources}
+{
+  depends,
+  extensions ? [ ],
+  generated ? { },
+  embedded ? { },
+  path ? [ ],
+  cSources ? [ ],
+  programs ? { },
+  tests ? null,
+}:
+let
+  version = "0.1.0.0";
+  unit = "${name}-${version}";
+  depends' = [ "base" ] ++ depends;
+  libraries = librariesOf depends';
+  described = {
+    inherit unit extensions path;
+    depends = depends';
+    database = packageDatabase libraries;
+  };
+  modules = modulesOf described {
+    sources = sourcesIn (root + "/src") // sourcesOf generated;
+    inherit embedded;
+  };
+  fromC = pkgs.runCommandCC "${name}-c" addressed ''
+    mkdir $out
+    ${lib.concatMapStrings (
+      source: "$CC -O2 -fPIC -c ${source} -o $out/${baseNameOf source}.o\n"
+    ) cSources}
+  '';
+  objectsOfC = lib.concatMapStringsSep " " (source: "${fromC}/${baseNameOf source}.o") cSources;
+  all = lib.attrValues modules;
+  library =
+    pkgs.runCommandCC unit
+      (
+        addressed
+        // {
+          pname = name;
+          inherit version;
+          nativeBuildInputs = [ ghc ];
+          propagatedBuildInputs = libraries;
+          passthru = described // {
+            inherit modules objectsOfC;
+            isHaskellLibrary = true;
+            programs = lib.mapAttrs (
+              program:
+              {
+                directory ? root + "/app",
+                depends ? [ ],
+                options ? [ "-threaded" ],
+                interprets ? false,
+              }:
+              link
+                (extend library {
+                  sources = sourcesIn directory;
+                  inherit depends;
+                })
+                {
+                  name = program;
+                  inherit options interprets;
+                }
+            ) programs;
+            tests = if tests == null then { } else testsOf library root tests;
+            # but for `tests.outside`, which need what a build doesn't have
+            tested = pkgs.runCommand "${name}-tested" {
+              allowSubstitutes = false;
+              runs = map run (lib.attrValues (removeAttrs library.tests (tests.outside or [ ])));
+            } "touch $out";
+            inherit root;
+            # of all that is in the directory
+            needs = lib.unique (
+              depends
+              ++ lib.concatMap (part: part.depends or [ ]) (
+                lib.attrValues programs ++ lib.optional (tests != null) tests
+              )
+            );
+          };
+        }
+      )
+      ''
+        library=$out/${libraryDirectory}/${unit}
+        mkdir -p $library $out/${packageDirectory} $out/nix-support
+        for interface in ${toString (map (module: module.documented) all)}; do
+          path=$library/$(< $interface/path)
+          mkdir -p $(dirname $path)
+          for file in $interface/module.*; do cp --no-preserve=mode $file $path.''${file##*.}; done
+        done
+        ${lib.optionalString static "ar qcs $library/libHS${unit}.a ${objectsOf "" all} ${objectsOfC}"}
+        ghc -shared -dynamic -this-unit-id ${unit} ${linkedWith described} ${objectsOf "dyn_" all} ${objectsOfC} -o $library/libHS${unit}-ghc${ghc.version}.so
+        needed=()
+        for package in ${toString depends'}; do
+          needed+=($(ghc-pkg --global --package-db=${described.database} field $package id --simple-output))
+        done
+        cat > $out/${packageDirectory}/${unit}.conf <<EOF
+        name: ${name}
+        version: ${version}
+        visibility: public
+        id: ${unit}
+        key: ${unit}
+        exposed: True
+        exposed-modules: ${toString (lib.attrNames modules)}
+        import-dirs: $library
+        library-dirs: $library
+        dynamic-library-dirs: $library
+        hs-libraries: HS${unit}
+        depends: ''${needed[@]}
+        EOF
+        echo ${toString libraries} > $out/nix-support/propagated-build-inputs
       '';
-      objectsOfC = lib.concatMapStringsSep " " (source: "${fromC}/${baseNameOf source}.o") cSources;
-      all = lib.attrValues modules;
-      library =
-        pkgs.runCommandCC unit
-          (
-            addressed
-            // {
-              pname = name;
-              inherit version;
-              nativeBuildInputs = [ ghc ];
-              propagatedBuildInputs = libraries;
-              passthru = described // {
-                inherit modules objectsOfC;
-                isHaskellLibrary = true;
-                programs = lib.mapAttrs (
-                  program:
-                  {
-                    directory ? root + "/app",
-                    depends ? [ ],
-                    options ? [ "-threaded" ],
-                    interprets ? false,
-                  }:
-                  link
-                    (extend library {
-                      sources = sourcesIn directory;
-                      inherit depends;
-                    })
-                    {
-                      name = program;
-                      inherit options interprets;
-                    }
-                ) programs;
-                tests = if tests == null then { } else testsOf library root tests;
-                # but for `tests.outside`, which need what a build doesn't have
-                tested = pkgs.runCommand "${name}-tested" {
-                  allowSubstitutes = false;
-                  runs = map run (lib.attrValues (removeAttrs library.tests (tests.outside or [ ])));
-                } "touch $out";
-                inherit root;
-                # of all that is in the directory
-                needs = lib.unique (
-                  depends
-                  ++ lib.concatMap (part: part.depends or [ ]) (lib.attrValues programs ++ lib.optional (tests != null) tests)
-                );
-              };
-            }
-          )
-          ''
-            library=$out/${libraryDirectory}/${unit}
-            mkdir -p $library $out/${packageDirectory} $out/nix-support
-            for interface in ${toString (map (module: module.documented) all)}; do
-              path=$library/$(< $interface/path)
-              mkdir -p $(dirname $path)
-              for file in $interface/module.*; do cp --no-preserve=mode $file $path.''${file##*.}; done
-            done
-            ${lib.optionalString static "ar qcs $library/libHS${unit}.a ${objectsOf "" all} ${objectsOfC}"}
-            ghc -shared -dynamic -this-unit-id ${unit} ${linkedWith described} ${objectsOf "dyn_" all} ${objectsOfC} -o $library/libHS${unit}-ghc${ghc.version}.so
-            needed=()
-            for package in ${toString depends'}; do
-              needed+=($(ghc-pkg --global --package-db=${described.database} field $package id --simple-output))
-            done
-            cat > $out/${packageDirectory}/${unit}.conf <<EOF
-            name: ${name}
-            version: ${version}
-            visibility: public
-            id: ${unit}
-            key: ${unit}
-            exposed: True
-            exposed-modules: ${toString (lib.attrNames modules)}
-            import-dirs: $library
-            library-dirs: $library
-            dynamic-library-dirs: $library
-            hs-libraries: HS${unit}
-            depends: ''${needed[@]}
-            EOF
-            echo ${toString libraries} > $out/nix-support/propagated-build-inputs
-          '';
-    in
-    library
+in
+library
