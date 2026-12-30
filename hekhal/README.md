@@ -25,4 +25,6 @@ main = hekhal (defaultHekhal <> pages (\link -> if link == "task" then Just mine
 - `android`: the start of an Android app
 - the top directory: terminals, and the shell
 
-Named after the heavenly palaces that Jewish mystics visited in their merkavah.
+## Name
+
+Hebrew for palace: the heavenly ones that Jewish mystics visited in their merkavah.

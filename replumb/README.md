@@ -18,4 +18,6 @@ Packages:
 - `replumb-session`: a session for a Hekhal window
 - `replumb-wire`: the protocol between `replumb-session` and the window
 
-It's a REPL, plus plumbing.
+## Name
+
+A REPL, plus plumbing.

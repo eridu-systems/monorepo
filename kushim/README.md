@@ -11,4 +11,6 @@ Append-only event log in SQLite.
 
 `Kushim` is the whole API, and starts with an example.
 
-Named after Kushim, who signed for barley in Uruk some 5,000 years ago, and may be the first person whose name was written down.
+## Name
+
+Kushim signed for barley in Uruk some 5,000 years ago, and may be the first person whose name was written down.

@@ -10,4 +10,6 @@ JSON, YAML, TOML, CSV, XML and HTML as aeson `Value`s, queried with list compreh
 
 `valueOf [#name "bolt", #sizes [3, 5]]` builds a value.
 
-Named after the Sumerian goddess of writing and grain.
+## Name
+
+The Sumerian goddess of writing and grain.

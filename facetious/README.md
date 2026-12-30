@@ -8,4 +8,6 @@ Encrypted IPC library, between processes or machines. Both ends authenticate wit
 
 `Facetious` starts with an example.
 
+## Name
+
 It exposes facets.

@@ -7,4 +7,6 @@ Pretty-prints values as Markdown, for people, models and Discord.
 - `Dub.Markdown.Tree`: Markdown parser
 - `Dub.File`: content-addressed files that Markdown can link to
 
-Named after the Sumerian word for a clay tablet.
+## Name
+
+Sumerian for a clay tablet.

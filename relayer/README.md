@@ -6,4 +6,6 @@ Load balancer for AI accounts. Add any Claude, Gemini and ChatGPT subscriptions,
 - Sessions stay open between requests, so prompt caching works.
 - Requests go to the account with the cached conversation, or the most usage left.
 
-Named after the Yes album.
+## Name
+
+The Yes album.

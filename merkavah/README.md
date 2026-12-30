@@ -10,4 +10,6 @@ Library for agents to build their own harnesses with. An agent is a Haskell prog
 
 Start with [`QUICKSTART.md`](QUICKSTART.md).
 
-Named after God's chariot in Ezekiel 1. Most harnesses are named for whoever holds the reins, this one for whoever rides.
+## Name
+
+Hebrew for chariot: God's, in Ezekiel 1. The agent is the one who rides in it.
