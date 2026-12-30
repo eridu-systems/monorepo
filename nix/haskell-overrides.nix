@@ -103,9 +103,11 @@ self: super: {
   hekhal-core = haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (
     haskellLib.dontHaddock (
       haskellLib.disableLibraryProfiling (
-        haskellLib.dontCheck (self.callCabal2nix "hekhal-core" ../hekhal/core {
-          harfbuzz = pkgs.callPackage ../hekhal/nix/harfbuzz.nix { };
-        })
+        haskellLib.dontCheck (
+          self.callCabal2nix "hekhal-core" ../hekhal/core {
+            harfbuzz = pkgs.callPackage ../hekhal/nix/harfbuzz.nix { };
+          }
+        )
       )
     )
   );

@@ -36,7 +36,9 @@ let
   program = runCommand "hk-program" { nativeBuildInputs = [ compiler ]; } ''
     mkdir -p $out/bin objects
     ghc -XGHC2024 -XOverloadedStrings -XOverloadedRecordDot -Wall -Werror -threaded "-with-rtsopts=-A64m -I0 -xn -N2" -outputdir objects -o $out/bin/hk ${main}
-    sed -i 's|${lib.getLib elfutils}|${lib.getLib (elfutils.override { enableDebuginfod = false; })}|g' $out/bin/hk
+    sed -i 's|${lib.getLib elfutils}|${
+      lib.getLib (elfutils.override { enableDebuginfod = false; })
+    }|g' $out/bin/hk
   '';
   libdir = "${interpreter}/lib/ghc-${sessionPackages.ghc.version}/lib";
   hk = window {
