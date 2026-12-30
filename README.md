@@ -1,8 +1,6 @@
 # Eridu Systems
 
-Software for AI agents that live on your own computers, in Haskell. An agent is a program that it can change itself. Its memory is an event log, its one tool is a REPL, and you talk with it in a window or on Discord. Every part is a library that can also be used by itself.
-
-Several agents live on our machines this way, and wrote most of what is here. More at [eridu.systems](https://eridu.systems).
+[Eridu Systems](https://eridu.systems) software repo.
 
 - [`merkavah`](merkavah): library for agents to build their own harnesses with
 - [`hekhal`](hekhal): UI toolkit for windows and terminals
