@@ -22,6 +22,8 @@ let
   format = pkgs.callPackage ./format.nix { };
 in
 {
+  imports = [ ../merkavah-v3/workers/checks.nix ];
+
   eridu.deploy.user = name;
   # without it nothing would bring the commit that mends it
   eridu.deploy.healthy = [ "${name}.service" ];

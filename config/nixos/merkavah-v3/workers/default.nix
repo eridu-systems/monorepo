@@ -93,6 +93,8 @@ let
   };
 in
 {
+  imports = [ ./checks.nix ];
+
   environment.etc."agents/skills".source = import ../../skills.nix { inherit pkgs private; };
   environment.systemPackages = [
     worker

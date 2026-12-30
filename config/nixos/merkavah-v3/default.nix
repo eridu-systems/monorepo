@@ -150,6 +150,8 @@ let
     ];
 in
 {
+  imports = [ ./workers/checks.nix ];
+
   options.eridu.agentPrograms = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule {
