@@ -2,6 +2,7 @@
 module Merkavah.Discord.Internal (
     Account (..),
     account,
+    tokenOf,
     Event (..),
     copyFrom,
     wakeWhen,
@@ -403,6 +404,13 @@ files ledger branch event = do
 accepted :: Either Failure a -> IO a
 accepted = either throwIO pure
 
+-- | The file of its bot's token, if the agent is on Discord.
+tokenOf :: Ledger -> Mark -> IO (Maybe FilePath)
+tokenOf ledger branch = fmap (.token) <$> joinedAs ledger branch
+
 -- | The account that the agent is on Discord with, for its statements and forks.
 joinedOn :: Ledger -> Mark -> IO Account
-joinedOn ledger branch = onBranch ledger branch (Kushim.query (Kushim.newest 1 (ofKind ".discord-joined"))) >>= \joined -> maybe (ioError (userError "you aren't on Discord")) pure (listToMaybe joined >>= decodeStrictText . (.event.text))
+joinedOn ledger branch = joinedAs ledger branch >>= maybe (ioError (userError "you aren't on Discord")) pure
+
+joinedAs :: Ledger -> Mark -> IO (Maybe Account)
+joinedAs ledger branch = (\joined -> listToMaybe joined >>= decodeStrictText . (.event.text)) <$> onBranch ledger branch (Kushim.query (Kushim.newest 1 (ofKind ".discord-joined")))

@@ -4,20 +4,24 @@ module Main (main) where
 import Control.Concurrent.Async (withAsync)
 import Control.Monad (forM_, unless)
 import Data.Aeson (object, (.=))
+import Data.Aeson.Text (encodeToLazyText)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO.Utf8 qualified as Text.IO
+import Data.Text.Lazy qualified as Lazy
 import Facetious (Address (TCP), identity, identityToText, loadKeyPair, userDirectory)
 import Kushim (Entry (..), Ledger, Mark)
 import Kushim qualified
 import Merkavah.Agent (Agent (..), onBranch)
-import Merkavah.Event (known, result, told)
+import Merkavah.Discord qualified as Discord
+import Merkavah.Event (known, newEvent, result, told)
 import Merkavah.Event qualified as Event
 import Merkavah.Inference (Call (..), CallID (..), Message (ToolCall))
 import Merkavah.Replumb qualified as Replumb
 import Merkavah.Moment (now)
 import Merkavah.Run (fork, openTo, withOwnLedger)
 import Merkavah.Tool (Answer (..), Calls (..), Tool (..))
+import System.Directory (getHomeDirectory)
 import System.Environment (getArgs)
 import System.Exit (die)
 import System.FilePath ((</>))
@@ -110,10 +114,14 @@ travel ledger = do
     directory <- userDirectory
     keys <- loadKeyPair (directory </> "identity")
     Text.IO.writeFile (directory </> "known") (Text.unwords ["farm", identityToText (identity keys), "127.0.0.1:7399"] <> "\n")
+    -- its bot's token goes along
+    home <- getHomeDirectory
+    Text.IO.writeFile (home </> "token") "nine sacks"
+    _ <- Kushim.transact ledger (Kushim.extend "main" (newEvent ".discord-joined" [] (Lazy.toStrict (encodeToLazyText (Discord.account (home </> "token"))))))
     let Agent serving = openTo (TCP "127.0.0.1" "7399") [] "main"
     withAsync (serving ledger) \_ -> runningWith "import Merkavah.Talk\nimport Merkavah.Teleport\nimport System.Environment (getEnv)" ledger "main" \run -> do
         run ("goats <- pure (9 :: Int)\nlet more = (+ goats)\n" <> goTo "barn" <> "\nsheep <- pure (3 :: Int)\ngetEnv \"HOME\"") >>= holds False ["here"]
-        run "(more 1, sheep)\ngetEnv \"HOME\"" >>= holds False ["10\n3", "there"]
+        run "(more 1, sheep)\nhome <- getEnv \"HOME\"\nhome\nreadFile (home <> \"/token\")" >>= holds False ["10\n3", "there", "nine sacks"]
         run "geese <- pure (2 :: Int)\ntell me \"main\" \"The barn is full.\"" >>= holds False []
         run (goTo here) >>= holds False []
         run "more sheep + geese\ngetEnv \"HOME\"" >>= holds False ["14", "here"]

@@ -17,7 +17,7 @@ import Data.Aeson.Types qualified as Aeson.Types
 import Data.ByteArray.Encoding qualified as Encoding
 import Data.List (nub)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Monoid (First (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -30,6 +30,7 @@ import Kushim (Entry (..), Ledger, Mark (..), Ref (..), ofKind)
 import Kushim qualified
 import Merkavah.Agent (onBranch)
 import Merkavah.Inference (Part (..), Rich)
+import Merkavah.Discord.Internal qualified as Discord
 import Merkavah.Inference qualified as Inference
 import Merkavah.Moment (now)
 import Merkavah.Picture (stored)
@@ -167,7 +168,8 @@ withSession header ledger branch@Mark{name = branchName} action = do
             | stay.machine == here = withinHere stay (replumb socket [program] keys) \session -> begin path session >> use session
             | otherwise = do
                 served <- servedAs (identity keys)
-                withAway stay.machine program (replaceBaseName socket (takeBaseName socket <> foldMap (\(Ref ref) -> "-" <> Text.unpack (Text.take 8 ref)) stay.since)) (takeFileName socket) \there ->
+                token <- Discord.tokenOf ledger branch
+                withAway stay.machine (maybeToList token) program (replaceBaseName socket (takeBaseName socket <> foldMap (\(Ref ref) -> "-" <> Text.unpack (Text.take 8 ref)) stay.since)) (takeFileName socket) \there ->
                     within stay served (homeAt served (Map.findWithDefault "/" "HOME" there.environment) there.environment) (waitingFor (dial (UnixSocket there.socket) >>= connect keys (== identity keys))) \session -> begin served session >> use session
         -- The session of the stay, which stays open.
         sit stay = modifyMVar sittings \open -> case lookup stay.since open of

@@ -1,4 +1,4 @@
-# Where the agents' sessions can go to (`teleport`): each has a user of its own name here, with a home of its own, and logs in from the machine that it lives on alone. Their files don't come along.
+# Where the agents' sessions can go to (`teleport`): each has a user of its own name here, with a home of its own, and logs in from the machine that it lives on alone. Of its files only its identity and its bot's token come along.
 {
   config,
   lib,
@@ -29,6 +29,8 @@ in
   users.users = lib.mapAttrs (name: _: {
     isNormalUser = true;
     group = name;
+    # as on the machine that it lives on, so that what it has written down as a path is one here too
+    home = "/data/merkavah-v3/${name}";
     # the graphics card
     extraGroups = [
       "render"
