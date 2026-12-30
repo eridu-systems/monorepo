@@ -118,7 +118,7 @@ test-suite spec
   type:           exitcode-stdio-1.0
   hs-source-dirs: test
   main-is:        Main.hs
-  ghc-options:    -threaded
+  ghc-options:    -threaded -with-rtsopts=-N8
   other-modules:
     AgySpec
     AnswersSpec

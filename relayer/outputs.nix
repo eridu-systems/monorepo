@@ -67,22 +67,24 @@ let
     RELAYER_CLAUDE = pkgs.lib.getExe claude-code;
   };
   # The tests start `relayer mcp-shim` and stand-ins for `claude` and `agy`, so they run with the built executable on the PATH, and some run the real `agy` (RELAYER_AGY) against a stand-in for the Gemini API.
-  cabalTest = devShell.overrideAttrs (_: {
-    name = "relayer-cabal-test";
-    RELAYER_AGY = "${agy}/bin/agy";
-    buildCommand = ''
-      cp -r ${self} source
-      chmod -R u+w source
-      cd source
-      export HOME=$TMPDIR
-      mkdir -p $HOME/.config/cabal
-      echo 'active-repositories: :none' > $HOME/.config/cabal/config
-      cabal build all --enable-tests --offline
-      export PATH=$(dirname "$(cabal list-bin exe:relayer --offline)"):$PATH
-      "$(cabal list-bin test:spec --enable-tests --offline)" --color=never
-      touch $out
-    '';
-  });
+  cabalTest =
+    name: tests:
+    devShell.overrideAttrs (_: {
+      name = "relayer-${name}";
+      RELAYER_AGY = "${agy}/bin/agy";
+      buildCommand = ''
+        cp -r ${self} source
+        chmod -R u+w source
+        cd source
+        export HOME=$TMPDIR
+        mkdir -p $HOME/.config/cabal
+        echo 'active-repositories: :none' > $HOME/.config/cabal/config
+        cabal build all --enable-tests --offline
+        export PATH=$(dirname "$(cabal list-bin exe:relayer --offline)"):$PATH
+        "$(cabal list-bin test:spec --enable-tests --offline)" --color=never --pattern ${pkgs.lib.escapeShellArg tests}
+        touch $out
+      '';
+    });
 in
 {
   packages.x86_64-linux.default = relayer;
@@ -92,5 +94,7 @@ in
   packages.x86_64-linux.agy = agy;
   devShells.x86_64-linux.default = devShell;
   checks.x86_64-linux.smoke = smoke;
-  checks.x86_64-linux.spec = cabalTest;
+  checks.x86_64-linux.spec = cabalTest "spec" "!/after the 180 seconds/";
+  # it waits for three minutes
+  slowChecks.x86_64-linux.late-result = cabalTest "late-result" "/after the 180 seconds/";
 }
