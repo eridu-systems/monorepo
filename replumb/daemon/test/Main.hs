@@ -160,6 +160,15 @@ snapshots rig =
             showing made "(Map.toList xs, twice (+ 1) (ord 'a'), map name [Red, Green])" >>= says "99"
             showing made "pwd" >>= (@?= "Path \"/\"")
             showing made "xs" >>= says "one"
+        , testCase "a session made again is without the imports, and the names of an import, that are gone" do
+            kept <- started rig
+            void (showing kept "import Data.Char (ord)\nlet a = ord 'a'")
+            let since text = if "import Data.Char" `Text.isPrefixOf` text then "import Data.Char (ord, sacks)" else text
+                changed settings = Settings{imports = "import Granary" : map since settings.imports, extensions = settings.extensions}
+            modifyIORef' kept.snapshot \now -> Snapshot{definitions = now.definitions, allSettings = fmap changed now.allSettings, scope = now.scope, settings = now.settings, place = now.place, number = now.number}
+            made <- again rig kept
+            showing made "(a, ord 'b')" >>= (@?= "97\n98")
+            failing made "sacks" >>= says "sacks"
         , testCase "what a statement runs has the definitions of a session made again, and what it binds is kept" do
             kept <- started rig
             void (showing kept "let twice x = 2 * x :: Int\ncode <- pure (\"import Data.Char (ord)\\nput <- pure (twice 21)\\nput\" :: Text)")

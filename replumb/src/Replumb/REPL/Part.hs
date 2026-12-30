@@ -22,6 +22,7 @@ module Replumb.REPL.Part (
 
 import Control.Applicative ((<|>))
 import Control.Concurrent.MVar qualified as MVar
+import Control.Monad qualified as Monad
 import Control.Monad.Catch qualified as Catch
 import Control.Monad.IO.Class qualified as MonadIO
 import Data.Char qualified as Char
@@ -224,13 +225,24 @@ settings = do
             , extensions = map Text.pack (["-X" <> Extensions.flagName extension | extension <- now List.\\ before] <> ["-XNo" <> Extensions.flagName extension | extension <- before List.\\ now])
             }
 
--- | Has input compiled with these. An import that GHC doesn't take is left out, and is returned with why.
+-- | Has input compiled with these. An import that GHC doesn't take is returned with why, and imports only those of its names that the module still has.
 set :: Settings -> GHC.Ghc [(Text, Catch.SomeException)]
 set Settings{imports, extensions} = do
     logger <- GHC.getLogger
     started <- Extensions.interactiveFlags <$> GHC.getSessionDynFlags
     (flags, _, _) <- GHC.parseDynamicFlags logger started (map (GHC.noLoc . Text.unpack) extensions)
     GHC.setInteractiveDynFlags flags
-    parsed <- traverse (\text -> either (Left . (text,)) Right <$> Catch.try (GHC.parseImportDecl (Text.unpack text) >>= \declaration -> GHC.IIDecl declaration <$ GHC.lookupModule (GHC.unLoc (GHC.ideclName declaration)) Nothing)) imports
-    let (refused, taken) = (Maybe.mapMaybe (either Just (const Nothing)) parsed, Maybe.mapMaybe (either (const Nothing) Just) parsed)
-    refused <$ Imports.setImports taken
+    checked <- traverse (\text -> either (\why -> ([(text, why)], Nothing)) (fmap Just) <$> Catch.try (GHC.parseImportDecl (Text.unpack text) >>= available text)) imports
+    concatMap fst checked <$ Imports.setImports [GHC.IIDecl declaration | (_, Just declaration) <- checked]
+  where
+    available text declaration =
+        importing declaration >>= \case
+            Right () -> pure ([], declaration)
+            Left why -> case GHC.ideclImportList declaration of
+                Just (GHC.Exactly, items) -> do
+                    let only some = declaration{GHC.ideclImportList = Just (GHC.Exactly, some <$ items)}
+                    found <- Monad.filterM (fmap (either (const False) (const True)) . importing . only . pure) (GHC.unLoc items)
+                    ([(text, why)], only found) <$ (importing (only found) >>= either Catch.throwM pure)
+                _ -> Catch.throwM why
+    importing :: GHC.ImportDecl GHC.GhcPs -> GHC.Ghc (Either Catch.SomeException ())
+    importing declaration = Catch.try (Imports.setImports [GHC.IIDecl declaration])

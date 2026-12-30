@@ -9,7 +9,7 @@ module Replumb.Interpreter (
 import Control.Concurrent.Async (Async, asyncWithUnmask, waitCatch)
 import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, readMVar, withMVar)
 import Control.Concurrent.STM (STM, atomically, check, newTVarIO, readTVar, retry, writeTVar)
-import Control.Exception (SomeException, finally, throwIO)
+import Control.Exception (SomeAsyncException (..), SomeException, catch, finally, fromException, throwIO)
 import Control.Monad (foldM, forM_, join, void)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
@@ -156,9 +156,12 @@ begin live code forget = do
         REPL.Value -> Shown
 
 execute :: Live -> STM () -> Code -> IO (Either REPLFailure ExecResult)
-execute live interruption code =
-    REPL.execStatement (REPL.preparing restoring live.repl) (const (REPL.Runner id)) (modifyMVar_ live.state . record live) interruption code >>= either (fmap Left . explained) (pure . Right)
+execute live interruption code = (REPL.execStatement (REPL.preparing restoring live.repl) (const (REPL.Runner id)) (modifyMVar_ live.state . record live) interruption code >>= either (fmap Left . explained) (pure . Right)) `catch` unrestored
   where
+    -- what goes wrong as the session is made again is the statement's failure, not its client's
+    unrestored why = case fromException why of
+        Just (SomeAsyncException _) -> throwIO why
+        Nothing -> pure (Left (Failure.failure why))
     restoring submitted = modifyMVar_ live.state (\state -> prepared live state >>= restoreFor live submitted)
     explained failure = withMVar live.state \state ->
         pure (explaining (\name -> listToMaybe [why | (hash, names) <- Map.toList state.pending, any ((== name) . textOf) names, Just why <- [Map.lookup hash state.failures]]) failure)
