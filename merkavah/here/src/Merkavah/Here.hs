@@ -1,15 +1,16 @@
 -- | What an agent's statements could do before those functions took the agent. It goes once no agent's @main.hs@ names it. 'readSkill' and 'stopCall' take it here too, as the prompt says of them.
-module Merkavah.Here (tell, ask, feedback, fork, endFork, become, reply, react, conversation, blob, setAlarm, cancelAlarm, stopCall, codeOf, outputOf, runInput, again, againIn, wrote, readSkill, module Merkavah.Web) where
+module Merkavah.Here (here, tell, ask, feedback, fork, endFork, become, reply, react, conversation, blob, setAlarm, cancelAlarm, stopCall, codeOf, outputOf, runInput, again, againIn, wrote, readSkill, module Merkavah.Web) where
 
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import Kushim (Mark)
+import Kushim (Ledger, Mark)
 import Merkavah.Alarm qualified as Alarm
 import Merkavah.Calls (runInput, stopCall)
 import Merkavah.Calls qualified as Calls
 import Merkavah.Feedback qualified as Feedback
 import Merkavah.Files qualified as Files
 import Merkavah.Fork qualified as Fork
+import Merkavah.Me (asMe)
 import Merkavah.Memory.Search qualified as Memory
 import Merkavah.Program qualified as Program
 import Merkavah.Session (current)
@@ -18,6 +19,11 @@ import Merkavah.Talk qualified as Talk
 import Merkavah.Web
 import Replumb.Display (Display)
 import Replumb.Files (Glob, expand, filesFrom)
+
+-- | Runs the action on this agent's ledger and branch.
+here :: (Ledger -> Mark -> IO a) -> IO a
+here action = current >>= (`asMe` action)
+{-# DEPRECATED here "asMe me, of Merkavah.Me" #-}
 
 -- | Says something to another agent, which wakes it, by its name on your ledger. A picture in it, @![the goat](goat.png)@ or by the name you saw it under, @![](ref:3f9a2c17)@, is sent along. After the ref, @#xywh=percent:50,0,50,50@ is a part of a picture, @#t=10,20@ of a sound or a video, and @#:~:text=nine sacks@ words of any event. @![](mark:tasks)@ is what the mark points at.
 tell :: Mark -> Text -> IO ()
