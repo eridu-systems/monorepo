@@ -224,6 +224,7 @@ let
     ++ agentsModules "eridu"
     ++ nixpkgs.lib.optionals (agentsHost != "eridu") [
       ./hosts/eridu/agents-git.nix
+      ./hosts/eridu/public-git.nix
       { eridu.deploy.from = agentsHost; }
     ];
   };

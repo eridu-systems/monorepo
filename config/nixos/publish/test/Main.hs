@@ -7,6 +7,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.Foldable (for_)
+import Data.Traversable (for)
 import Data.IORef
 import Data.List (isInfixOf)
 import Data.Map.Strict qualified as Map
@@ -40,12 +41,13 @@ withStand against action = withSystemTempDirectory "publish" \directory -> do
     rules <- getEnv "RULES"
     void (git directory ["init", "-q", "-b", "main", "main"])
     void (git directory ["init", "-q", "--bare", "-b", "main", "public"])
+    void (git directory ["init", "-q", "--bare", "-b", "main", "mirror"])
     told <- newIORef []
     readBy <- newIORef []
     failures <- newIORef 0
     signer <- (<> "signing-key") . (<> "/") <$> getEnv "SIGNER"
     public' <- Text.strip . Text.pack . Char8.unpack <$> ByteString.readFile (signer <> ".pub")
-    let repository = Repository{directory = directory </> "publish.git", source = (directory </> "main", "refs/heads/main"), signingKey = signer, remote = Just (directory </> "public")}
+    let repository = Repository{directory = directory </> "publish.git", source = (directory </> "main", "refs/heads/main"), signingKey = signer, remotes = [directory </> "public", directory </> "mirror"]}
         publisher = Publisher{repository, state = directory </> "judged", leaks = leaksIn repository secrets rules, reads = \made' -> modifyIORef readBy (<> [made']) >> against made', tell = \text -> modifyIORef told (<> [text])}
         stand = Stand{directory, publisher, told, readBy, failures}
     commit stand "a secret past of enheduanna" [("a", "enheduanna"), ("allowed_signers", encodeUtf8 ("swarm@eridu.systems namespaces=\"git\" " <> public' <> "\n"))]
@@ -66,7 +68,9 @@ commit stand message files = do
     void (git work ["commit", "-q", "--allow-empty", "-m", message])
 
 public :: Stand -> IO [Text]
-public stand = Text.lines <$> git (stand.directory </> "public") ["log", "--reverse", "--format=%an <%ae> %cn <%ce> %s", "main"]
+public stand = do
+    [there, mirrored] <- for ["public", "mirror"] \name -> Text.lines <$> git (stand.directory </> name) ["log", "--reverse", "--format=%an <%ae> %cn <%ce> %s", "main"]
+    there <$ (mirrored @?= there)
 
 subjects :: [Text] -> [Text]
 subjects = map ("Eridu Systems Software Swarm <swarm@eridu.systems> Eridu Systems Software Swarm <swarm@eridu.systems> " <>)

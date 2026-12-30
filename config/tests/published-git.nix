@@ -54,7 +54,10 @@ pkgs.testers.runNixOSTest {
           user.name = "test";
           user.email = "test@example.org";
         };
-        networking.hosts.${nodes.eridu.networking.primaryIPAddress} = [ "git.eridu.systems" ];
+        networking.hosts.${nodes.eridu.networking.primaryIPAddress} = [
+          "git.eridu.systems"
+          "private.git.eridu.systems"
+        ];
       };
     };
   nodes.eridu =
@@ -64,16 +67,19 @@ pkgs.testers.runNixOSTest {
         mesh
         ../hosts/eridu/agents-git.nix
         ../hosts/eridu/cgit
+        ../hosts/eridu/public-git.nix
         ../hosts/eridu/operator-git.nix
         ../hosts/eridu/gitd.nix
       ];
       services.openssh.enable = true;
+      services.publicGit.key = builtins.readFile "${agentKey}/key.pub";
       users.users.ada.isNormalUser = true;
-      services.nginx.virtualHosts."git.eridu.systems" = {
+      services.nginx.virtualHosts = lib.genAttrs [ "git.eridu.systems" "private.git.eridu.systems" ] (_: {
         useACMEHost = lib.mkForce null;
         sslCertificate = "${certificate}/cert.pem";
         sslCertificateKey = "${certificate}/key.pem";
-      };
+      });
+      programs.git.config.http.sslVerify = false;
       networking.firewall.allowedTCPPorts = [
         443
         9418
@@ -113,13 +119,29 @@ pkgs.testers.runNixOSTest {
         assert ur.succeed("stat -c %a /home/fable").strip() == "700"
         eridu.wait_until_succeeds("grep main /data/git/fable/tale.git/HEAD")
 
-    with subtest("a machine outside the mesh gets no page and no clone"):
+    with subtest("the publisher's key writes the public repository, and reaches nothing else"):
+        ur.succeed("git init -q -b main /tmp/monorepo && git -C /tmp/monorepo commit -q --allow-empty -m public")
+        ssh = "GIT_SSH_COMMAND='ssh -i /etc/ssh/ssh_host_mldsa44_ed25519_key'"
+        ur.succeed(f"{ssh} git -C /tmp/monorepo push -q public-git@eridu:/data/public-git/monorepo.git main")
+        ur.fail(f"{ssh} git ls-remote public-git@eridu:/data/git/konuz/page.git")
+        ur.fail("ssh -i /etc/ssh/ssh_host_mldsa44_ed25519_key public-git@eridu id")
+
+    with subtest("a machine outside the mesh gets the public repository, and no page and no clone of another"):
+        outside = "--path-as-is --resolve git.eridu.systems:443:127.0.0.1 --resolve private.git.eridu.systems:443:127.0.0.1"
         for path in ["", "cgit.css", "konuz/page/", "konuz/page/info/refs?service=git-upload-pack"]:
-            code = eridu.succeed(f"curl -sk -o /dev/null -w '%{{http_code}}' --resolve git.eridu.systems:443:127.0.0.1 'https://git.eridu.systems/{path}'")
+            code = eridu.succeed(f"curl -sk -o /dev/null -w '%{{http_code}}' {outside} 'https://private.git.eridu.systems/{path}'")
             assert code == "403", (path, code)
+        for path in ["konuz/page/", "konuz/page/info/refs?service=git-upload-pack", "eridu/", "../git/konuz/page/", "..%2f..%2fgit/konuz/page.git/HEAD"]:
+            code = eridu.succeed(f"curl -sk -o /dev/null -w '%{{http_code}}' {outside} 'https://git.eridu.systems/{path}'")
+            assert code in ["400", "403", "404"], (path, code)
+        index = eridu.succeed(f"curl -sfk {outside} https://git.eridu.systems/")
+        assert "monorepo" in index and "konuz" not in index, index
+        eridu.succeed(f"curl -sfk {outside} https://git.eridu.systems/monorepo/ | grep -w public")
+        ur.succeed("git clone -q https://git.eridu.systems/monorepo /tmp/public && git -C /tmp/public log --format=%s | grep -x public")
+        eridu.fail("nsenter --target $(systemctl show --value --property MainPID fcgiwrap-cgit-git.eridu.systems.service) --mount ls /data/git")
 
     with subtest("the mesh's machines clone them"):
-        for url in ["https://git.eridu.systems/konuz/page", "git://git.eridu.systems/konuz/page"]:
+        for url in ["https://private.git.eridu.systems/konuz/page", "git://private.git.eridu.systems/konuz/page"]:
             ur.succeed(f"rm -rf /tmp/clone && git clone -q {url} /tmp/clone 2>&1 && git -C /tmp/clone log --format=%s | grep -x first")
 
     with subtest("the operator's repositories are served from their owner's home, which stays closed, at the URLs they had"):
@@ -128,13 +150,13 @@ pkgs.testers.runNixOSTest {
         eridu.succeed("su ada -c 'git init -q --bare ~/git/new.git'")
         eridu.wait_until_succeeds("test -e /data/git/new.git/HEAD", timeout=60)
         assert eridu.succeed("stat -c %a /home/ada").strip() == "700"
-        for url in ["https://git.eridu.systems/old", "git://git.eridu.systems/old"]:
+        for url in ["https://private.git.eridu.systems/old", "git://private.git.eridu.systems/old"]:
             ur.succeed(f"rm -rf /tmp/clone && git clone -q {url} /tmp/clone 2>&1 && git -C /tmp/clone log --format=%s | grep -x old")
-        ur.succeed("curl -sfk https://git.eridu.systems/ | grep '/old/' && curl -sfk https://git.eridu.systems/old/ | grep -w old")
+        ur.succeed("curl -sfk https://private.git.eridu.systems/ | grep '/old/' && curl -sfk https://private.git.eridu.systems/old/ | grep -w old")
 
     with subtest("crawlers are kept off the history pages, whose limit leaves the others and clones alone"):
-        page = "https://git.eridu.systems/konuz/page"
-        robots = ur.succeed("curl -sfk https://git.eridu.systems/robots.txt").splitlines()
+        page = "https://private.git.eridu.systems/konuz/page"
+        robots = ur.succeed("curl -sfk https://private.git.eridu.systems/robots.txt").splitlines()
         assert robots[0] == "User-agent: *" and "Disallow: /*/log/" in robots, robots
         codes = ur.succeed(f"seq 30 | xargs -P 30 -I {{}} curl -sk -o /dev/null -w '%{{http_code}}\\n' {page}/log/").split()
         assert set(codes) == {"200", "429"}, codes

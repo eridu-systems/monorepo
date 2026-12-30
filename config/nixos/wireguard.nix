@@ -275,7 +275,6 @@ in
       # over the mesh, as it is to answer the mesh's machines alone
       {
         ${cfg.hosts.${cfg.hub}.address} = [
-          "git.${cfg.endpoint}"
           "private.git.${cfg.endpoint}"
           "git.eridu.foo"
         ];

@@ -200,7 +200,7 @@ in
     };
   };
 
-  services.nginx.virtualHosts."git.eridu.systems".locations."/ci/" = {
+  services.nginx.virtualHosts."private.git.eridu.systems".locations."/ci/" = {
     alias = "${state}/www/";
     index = "index.html";
     extraConfig = "default_type text/plain;";

@@ -1,4 +1,4 @@
-# cgit on git.eridu.systems, for the repos the git daemon exports. It answers the mesh's machines alone, which know it by its address there (nixos/wireguard.nix).
+# cgit, twice: git.eridu.systems has the public repository, and private.git.eridu.systems those that the git daemon exports, for the mesh's machines alone, which know it by its address there (nixos/wireguard.nix).
 {
   config,
   lib,
@@ -7,7 +7,8 @@
   ...
 }:
 let
-  vhost = "git.eridu.systems";
+  privateHost = "private.git.eridu.systems";
+  publicHost = "git.eridu.systems";
 
   # the pages that run git over a repo's history, of which there is one per commit and file
   historyPages = [
@@ -44,25 +45,11 @@ let
       esac
     '';
   };
-in
-{
-  # cgit scans /data/git as a dynamic user, which can't open passwords.git; an empty directory over it
-  # keeps the repo unreadable without a scan error per request
-  systemd.services.fcgiwrap-nginx.serviceConfig.TemporaryFileSystem = "/data/git/passwords.git:ro";
 
-  services.nginx.virtualHosts.${vhost} = {
+  # what both have in common
+  server = {
     forceSSL = true;
     useACMEHost = "eridu.foo";
-    # locked flake inputs, agents' prompts and links elsewhere name git.eridu.foo, and git and curl
-    # clients don't all follow redirects
-    serverAliases = [
-      "git.eridu.foo"
-      "private.git.eridu.systems"
-    ];
-    extraConfig = ''
-      allow ${config.networking.wireguardMesh.subnet};
-      deny all;
-    '';
     locations."= /cgit.css".alias = "${./cgit.css}";
     locations."= /robots.txt".alias = "${robots}";
     # clones have a location of their own, without a limit
@@ -72,6 +59,52 @@ in
       limit_req_status 429;
     '';
   };
+  instance = {
+    enable = true;
+    # the repo list dates a repo by its default branch, which it otherwise takes to be master rather than HEAD
+    package = pkgs.cgit.overrideAttrs (old: {
+      patches = old.patches or [ ] ++ [ ./idle-from-head.patch ];
+    });
+  };
+  settings = {
+    remove-suffix = true;
+
+    root-title = "eridu.systems";
+    root-desc = "";
+    logo = "";
+    favicon = "";
+    footer = "${pkgs.emptyFile}";
+    head-include = "${./head.html}";
+
+    readme = [
+      ":README.md"
+      ":README"
+    ];
+    about-filter = lib.getExe aboutFilter;
+
+    enable-blame = true;
+    enable-follow-links = true;
+    enable-log-linecount = true;
+    enable-index-owner = false;
+    # plain serves files with nosniff, so media in a repo, such as an agent's MSPFA pages show, needs its type
+    mimetype-file = "${pkgs.mailcap}/etc/mime.types";
+  };
+
+in
+{
+  # cgit scans /data/git as a dynamic user, which can't open passwords.git; an empty directory over it
+  # keeps the repo unreadable without a scan error per request
+  systemd.services.fcgiwrap-nginx.serviceConfig.TemporaryFileSystem = "/data/git/passwords.git:ro";
+
+  services.nginx.virtualHosts.${privateHost} = server // {
+    # locked flake inputs and links elsewhere name git.eridu.foo, and git and curl clients don't all follow redirects
+    serverAliases = [ "git.eridu.foo" ];
+    extraConfig = ''
+      allow ${config.networking.wireguardMesh.subnet};
+      deny all;
+    '';
+  };
+  services.nginx.virtualHosts.${publicHost} = server;
   # A crawl comes from many addresses, so the history pages also share one limit, which leaves cgit's
   # one process time for the others. A request with an empty key isn't counted.
   services.nginx.commonHttpConfig = ''
@@ -89,39 +122,30 @@ in
     "unanchored_regex"
   ];
 
-  services.cgit.${vhost} = {
-    enable = true;
-    # the repo list dates a repo by its default branch, which it otherwise takes to be master rather than HEAD
-    package = pkgs.cgit.overrideAttrs (old: {
-      patches = old.patches or [ ] ++ [ ./idle-from-head.patch ];
-    });
+  services.cgit.${privateHost} = instance // {
     scanPath = "/data/git";
     gitHttpBackend.checkExportOkFiles = true;
-    settings = {
+    settings = settings // {
       strict-export = "git-daemon-export-ok";
-      remove-suffix = true;
       section-from-path = 1;
-      clone-url = "https://${vhost}/$CGIT_REPO_URL git://${vhost}/$CGIT_REPO_URL";
-
-      root-title = "eridu.systems";
-      root-desc = "";
-      logo = "";
-      favicon = "";
-      footer = "${pkgs.emptyFile}";
-      head-include = "${./head.html}";
-
-      readme = [
-        ":README.md"
-        ":README"
-      ];
-      about-filter = lib.getExe aboutFilter;
-
-      enable-blame = true;
-      enable-follow-links = true;
-      enable-log-linecount = true;
-      enable-index-owner = false;
-      # plain serves files with nosniff, so media in a repo, such as an agent's MSPFA pages show, needs its type
-      mimetype-file = "${pkgs.mailcap}/etc/mime.types";
+      clone-url = "https://${privateHost}/$CGIT_REPO_URL git://${privateHost}/$CGIT_REPO_URL";
     };
+  };
+  services.cgit.${publicHost} = instance // {
+    user = "cgit-public";
+    group = "cgit-public";
+    repos.monorepo = {
+      path = config.services.publicGit.repository;
+      desc = "Eridu Systems software";
+    };
+    gitHttpBackend.checkExportOkFiles = false;
+    settings = settings // {
+      clone-url = "https://${publicHost}/$CGIT_REPO_URL";
+    };
+  };
+  # it can't open the others, whatever it is asked for
+  systemd.services."fcgiwrap-cgit-${publicHost}".serviceConfig = {
+    TemporaryFileSystem = "/data";
+    BindReadOnlyPaths = dirOf config.services.publicGit.repository;
   };
 }

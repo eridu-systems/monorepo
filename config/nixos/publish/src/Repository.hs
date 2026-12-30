@@ -23,9 +23,10 @@ module Repository (
     send,
 ) where
 
-import Control.Monad (foldM, unless, void)
+import Control.Monad (foldM, unless, void, when)
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as Lazy
+import Data.Foldable (for_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
@@ -39,7 +40,7 @@ import System.IO.Temp (withSystemTempDirectory)
 import System.Process.Typed
 
 -- | Its directory, where main's newest commit is (a repository and a ref), the file of the SSH key that signs, and the public repository, once there is one.
-data Repository = Repository {directory :: FilePath, source :: (String, String), signingKey :: FilePath, remote :: Maybe String}
+data Repository = Repository {directory :: FilePath, source :: (String, String), signingKey :: FilePath, remotes :: [String]}
 
 type Commit = Text
 
@@ -68,11 +69,9 @@ fetch :: Repository -> IO Commit
 fetch repository = do
     let (place, name) = repository.source
     _ <- run (git repository ["fetch", "--quiet", "--no-tags", place, "+" <> name <> ":refs/main"])
-    case repository.remote of
-        Nothing -> pure ()
-        Just remote -> do
-            there <- run (git repository ["ls-remote", remote, "refs/heads/main"])
-            unless (Text.null there) (void (run (git repository ["fetch", "--quiet", "--no-tags", remote, "+refs/heads/main:refs/public"])))
+    for_ (listToMaybe repository.remotes) \remote -> do
+        there <- run (git repository ["ls-remote", remote, "refs/heads/main"])
+        unless (Text.null there) (void (run (git repository ["fetch", "--quiet", "--no-tags", remote, "+refs/heads/main:refs/public"])))
     run (git repository ["rev-parse", "refs/main"])
 
 -- | The newest public commit.
@@ -203,9 +202,10 @@ verify repository commit = withSystemTempDirectory "publish" \directory -> do
 -- | Puts exactly this commit, and what it descends from, on the public main line. Git refuses it if that has something else.
 send :: Repository -> Commit -> IO ()
 send repository commit = do
-    remote <- maybe (fail "there is no public repository to send to") pure repository.remote
+    when (null repository.remotes) (fail "there is no public repository to send to")
     start <- madeOf repository commit >>= maybe (fail (Text.unpack commit <> " wasn't made here")) pure
     verify repository commit
-    _ <- run (git repository ["push", "--quiet", remote, Text.unpack commit <> ":refs/heads/main"])
+    -- the first last, as what it has counts as sent
+    for_ (reverse repository.remotes) \remote -> run (git repository ["push", "--quiet", remote, Text.unpack commit <> ":refs/heads/main"])
     setRef repository "refs/public" commit
     setRef repository "refs/anchor" start

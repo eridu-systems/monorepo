@@ -61,7 +61,10 @@
     "z /data/merkavah-v2 0700 root root -"
   ];
 
-  services.publish.remote = "git@github.com:eridu-systems/monorepo.git";
+  services.publish.remotes = [
+    "public-git@eridu:/data/public-git/monorepo.git"
+    "git@github.com:eridu-systems/monorepo.git"
+  ];
 
   # What it has to build itself, as mattock is off or full: the memory is the agents'
   nix.settings.max-jobs = 2;

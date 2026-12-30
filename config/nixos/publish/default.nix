@@ -1,4 +1,4 @@
-# Publishing main: `publish`, for whoever may become its user, and once `remote` is set a service that sends each commit when it is live (../merge-runner), if the check and the reader have nothing against it.
+# Publishing main: `publish`, for whoever may become its user, and once `remotes` is set a service that sends each commit when it is live (../merge-runner), if the check and the reader have nothing against it.
 {
   config,
   lib,
@@ -22,10 +22,11 @@ let
       private
       ;
   };
-  # The ssh of the agents' configuration knows the way to eridu. To the public repository this key alone goes, and only to a host that has GitHub's.
+  # The ssh of the agents' configuration knows the way to eridu. To the public repositories this key alone goes, and to GitHub only if the host has its key.
   ssh = pkgs.writeShellScript "publish-ssh" ''
     for argument; do
       case $argument in
+        public-git@eridu) exec ${lib.getExe config.programs.ssh.package} -i ${key} -o IdentitiesOnly=yes -o BatchMode=yes "$@" ;;
         git@github.com) exec ${lib.getExe pkgs.openssh} -F none -i ${key} -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=${hostKey} -o UserKnownHostsFile=/dev/null "$@" ;;
       esac
     done
@@ -48,7 +49,7 @@ let
       export PUBLISH_SECRETS=${secrets} PUBLISH_SIGNING_KEY=${signingKey}
       # made once; its public half is in the file allowed_signers at the top, and known to GitHub as a signing key
       [ -e ${signingKey} ] || (umask 077 && ssh-keygen -q -t ed25519 -N "" -C "Eridu Systems" -f ${signingKey})
-      ${lib.optionalString (cfg.remote != null) "export PUBLISH_REMOTE=${lib.escapeShellArg cfg.remote}"}
+      export PUBLISH_REMOTES=${lib.escapeShellArg (toString cfg.remotes)}
       mkdir -p ~/.local/share/facetious
       ln -sfn ${known} ~/.local/share/facetious/known
       exec ${lib.getExe cfg.package} "$@"
@@ -60,11 +61,11 @@ let
 in
 {
   options.services.publish = {
-    remote = lib.mkOption {
-      description = "The public repository, as git takes it. Without one everything can be looked at and nothing goes anywhere. The key that may push there, and there alone, is in ${key}.";
-      type = lib.types.nullOr lib.types.str;
-      default = null;
-      example = "git@github.com:eridu-systems/monorepo.git";
+    remotes = lib.mkOption {
+      description = "The public repository, as git takes it, and its mirrors after it. Without one everything can be looked at and nothing goes anywhere. The key that may push there, and there alone, is in ${key}.";
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "git@github.com:eridu-systems/monorepo.git" ];
     };
     package = lib.mkOption {
       type = lib.types.package;
@@ -90,7 +91,7 @@ in
     systemd.tmpfiles.rules = [ "d ${home} 0700 ${name} ${name} -" ];
     environment.systemPackages = [ program ];
 
-    systemd.services.${name} = lib.mkIf (cfg.remote != null) {
+    systemd.services.${name} = lib.mkIf (cfg.remotes != [ ]) {
       description = "publishes what is live";
       wantedBy = [ "multi-user.target" ];
       after = [ "network-online.target" ];

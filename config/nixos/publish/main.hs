@@ -44,12 +44,12 @@ fromEnvironment :: IO Publisher
 fromEnvironment = do
     directory <- getEnv "PUBLISH_DIRECTORY"
     source <- (,) <$> getEnv "PUBLISH_SOURCE" <*> getEnv "PUBLISH_REF"
-    remote <- lookupEnv "PUBLISH_REMOTE"
+    remotes <- maybe [] words <$> lookupEnv "PUBLISH_REMOTES"
     rules <- getEnv "PUBLISH_RULES"
     secrets <- getEnv "PUBLISH_SECRETS" >>= Aeson.eitherDecodeFileStrict >>= either fail pure
     key <- getEnv "PUBLISH_READER_KEY"
     signingKey <- getEnv "PUBLISH_SIGNING_KEY"
-    let repository = Repository{directory = directory <> "/repository.git", source, signingKey, remote}
+    let repository = Repository{directory = directory <> "/repository.git", source, signingKey, remotes}
     pure
         Publisher
             { repository
