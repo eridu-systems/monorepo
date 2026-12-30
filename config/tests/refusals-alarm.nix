@@ -36,6 +36,11 @@ pkgs.testers.runNixOSTest {
           "f /srv/${name}/refused 0644 ${name} ${name} -"
         ]) names;
         systemd.timers.refusals-alarm.enable = false;
+        systemd.services.merkavah-v3-nammu = {
+          script = "exit 1";
+          serviceConfig.Restart = "always";
+          startLimitIntervalSec = 0;
+        };
       };
     };
   testScript = ''
@@ -73,5 +78,13 @@ pkgs.testers.runNixOSTest {
         refuse("patricia", "Patricia\\t2026-12-24 12:00\\toverloaded")
         machine.succeed(CHECK)
         assert (told("patricia"), told("opus-5")) == (3, 1)
+
+    with subtest("one that ends each time it starts is told of once"):
+        machine.execute("systemctl start merkavah-v3-nammu.service")
+        for _ in range(3):
+            machine.sleep(5)
+            machine.succeed(CHECK)
+        assert told("patricia") == 4
+        assert "nammu ends each time it starts" in machine.succeed("cat /srv/patricia/ledger.db")
   '';
 }

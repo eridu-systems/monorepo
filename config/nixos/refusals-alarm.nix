@@ -1,4 +1,4 @@
-# Tells Patricia once when an agent's model has refused its requests or its folds', or hasn't answered them, for ten minutes, as the agent itself can't say so. If the agent is Patricia, Opus-5 is told too.
+# Tells Patricia once when an agent's model has refused its requests or its folds', or hasn't answered them, for ten minutes, or when its program ends each time it starts, as the agent itself can't say so. If the agent is Patricia, Opus-5 is told too.
 {
   config,
   lib,
@@ -25,7 +25,7 @@ let
 in
 {
   systemd.services.refusals-alarm = {
-    description = "tell Patricia which agents get no answer from their model";
+    description = "tell Patricia which agents get no answer from their model or don't start";
     startAt = "*:0/5";
     serviceConfig = {
       Type = "oneshot";
@@ -49,7 +49,19 @@ in
           about+=" $name "
         done < <("$@" < /dev/null)
       }
+      restarting() {
+        local name=$1 restarts before
+        restarts=$(systemctl show -P NRestarts "merkavah-v3-$name.service")
+        before=$(cat "restarts-$name" 2> /dev/null || echo "$restarts")
+        echo "$restarts" > "restarts-$name"
+        [ "$((restarts - before))" -ge 5 ] || return 0
+        echo "$name restarts" >> now
+        ! grep -qxF "$name restarts" told || return 0
+        said+="$name ends each time it starts, $((restarts - before)) times since the last look: journalctl -u merkavah-v3-$name"$'\n'
+        about+=" $name "
+      }
       ${lib.concatMapStrings (name: ''
+        restarting ${name}
         check ${
           lib.escapeShellArgs [
             name
@@ -65,7 +77,7 @@ in
         }
       '') (lib.attrNames agents)}
       if [ -n "$said" ]; then
-        said="These agents get no answer from their model, however often they ask. One whose folds are refused stands still too:"$'\n\n'"$said"
+        said="These agents get no answer from their model, however often they ask, or don't start. One whose folds are refused stands still too:"$'\n\n'"$said"
         ${tell "patricia"}
         if [[ $about == *" patricia "* ]]; then
           ${tell "opus-5"}
