@@ -24,7 +24,6 @@ let
     tmux
     rsync
     jq
-    python3
     sqlite
     binutils # strings
     stress-ng
