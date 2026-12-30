@@ -37,15 +37,18 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO.Utf8 qualified as Text.IO
 import Facetious (ConnectionFailure)
+import Haskcord qualified
 import Kushim (Entry (..), Event (..), Ledger, Mark (..), Ref, ofKind, refsIn, written)
 import Kushim qualified
 import Merkavah.Agent
+import Merkavah.Channel qualified as Channel
 import Merkavah.Event
 import Merkavah.Here (here)
 import Merkavah.Moment (Moment, exactly, fromExactly, now, shown, sleep)
 import Merkavah.Run (withOwnLedger)
 import Merkavah.Word (has, word)
 import System.IO (hPutStrLn, stderr)
+import Tasks.Files (carry, whole)
 
 -- | The branch of the message board that they are on.
 board :: Mark
@@ -106,15 +109,15 @@ silentOf kind since awaited it at = newEvent kind ([("task", written it.ref), ("
 silentSince :: Task -> Maybe Moment
 silentSince it = it.silent >>= known "since" >>= fromExactly
 
--- | Something to do, for a new agent on mattock that knows nothing but the text, once there is room for it. You are told what came of it, or what it asks.
+-- | Something to do, for a new agent on mattock that knows nothing but the text, once there is room for it. You are told what came of it, or what it asks. Files that it shows or links to by their refs go along.
 task :: Text -> IO ()
 task = taskAfter []
 
 -- | The same, once those tasks are done: each by its name or by some words of it.
 taskAfter :: [Text] -> Text -> IO ()
-taskAfter names text = onBoard \own at shared all' -> do
+taskAfter names text = onBoard \own at say all' -> do
     after <- traverse (called all') names
-    ref <- Kushim.transact shared (Kushim.extend board (taskEvent own (map (.ref) after) at text))
+    ref <- say (taskEvent own (map (.ref) after) at) text
     Text.IO.putStrLn ("It is " <> word ref <> ".")
 
 -- | Says something to a task's worker, which goes on from where it was: an answer, or what is still to do. One that hasn't begun hears it after the task itself. The task is given by its name or by some words of it.
@@ -126,14 +129,17 @@ dropTask :: Text -> IO ()
 dropTask name = changed "dropped" name ""
 
 changed :: Text -> Text -> Text -> IO ()
-changed kind name text = onBoard \own at shared all' -> do
+changed kind name text = onBoard \own at say all' -> do
     it <- called all' name
-    void (Kushim.transact shared (Kushim.extend board (saidOf kind it own at text)))
+    void (say (saidOf kind it own at) text)
 
-onBoard :: (Text -> Moment -> Ledger -> [Task] -> IO a) -> IO a
-onBoard action = here \_ Mark{name = own} -> do
+-- | Gives the action the agent's name, the time, what puts a text on the board as an event, with the files in it, and the tasks there.
+onBoard :: (Text -> Moment -> ((Text -> Event) -> Text -> IO Ref) -> [Task] -> IO a) -> IO a
+onBoard action = here \ledger Mark{name = own} -> do
     at <- now
-    withOwnLedger "@board" \shared -> onBranch shared board (Kushim.query mempty) >>= action own at shared . tasksIn
+    withOwnLedger "@board" \shared -> do
+        let say event text = whole ledger text >>= \it -> Channel.post shared ledger (event it) (Kushim.extend board)
+        onBranch shared board (Kushim.query mempty) >>= action own at say . tasksIn
 
 -- | The newest task that has this name, or these words in it.
 called :: [Task] -> Text -> IO Task
@@ -166,7 +172,7 @@ isNew :: Task -> Bool
 isNew it = it.ref `elem` map (.ref) it.untold
 
 opening :: Text -> Text
-opening text = let line = Text.unwords (Text.words text) in if Text.length line > 100 then Text.stripEnd (Text.take 100 line) <> "…" else line
+opening text = let line = Text.unwords (Text.words (Haskcord.inWords text)) in if Text.length line > 100 then Text.stripEnd (Text.take 100 line) <> "…" else line
 
 -- | Tells the agent what came of the tasks that it wrote, what they ask, or that their worker is silent, and wakes it.
 hearing :: Mark -> Agent
@@ -185,9 +191,11 @@ hearingFrom shared branch = Agent \ledger -> forever do
             Kushim.lookup board >>= maybe Kushim.retry Kushim.at
             new <- filter (\(_, _, entry) -> entry.ref `notElem` old) . concatMap news . filter ((== branch.name) . (.by)) . tasksIn <$> Kushim.query mempty
             if null new then Kushim.retry else pure new
-    for_ unheard \(it, how, entry) -> Kushim.transact ledger do
-        event <- Kushim.extend branch (newEvent "task" ([("task", word it.ref), ("about", opening it.text), how, (".name", written entry.ref)] <> foldMap timed (timeOf entry)) entry.event.text)
-        Kushim.extend branch (woken event)
+    for_ unheard \(it, how, entry) -> do
+        carry shared ledger entry.event.text
+        Kushim.transact ledger do
+            event <- Kushim.extend branch (newEvent "task" ([("task", word it.ref), ("about", opening it.text), how, (".name", written entry.ref)] <> foldMap timed (timeOf entry)) entry.event.text)
+            Kushim.extend branch (woken event)
   where
     news it =
         [(it, ("done", "yes"), it.latest) | it.standing == Done]

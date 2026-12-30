@@ -16,10 +16,11 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8)
+import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Time (addUTCTime, utc, utcToZonedTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import FakeServer
+import Haskcord qualified
 import Kushim (Entry (..), Ledger, Mode (..), Ref, Transaction)
 import Kushim qualified
 import Merkavah
@@ -45,6 +46,7 @@ import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Timeout (timeout)
 import Tasks
+import Tasks.Files (carry, whole)
 import Tasks.Running (Workers (..), running)
 import Test.Tasty (TestTree, defaultMain, localOption, mkTimeout, testGroup)
 import Test.Tasty.HUnit (assertBool, testCase, (@?=))
@@ -58,20 +60,44 @@ tests :: TestTree
 tests =
     testGroup
         "worker"
-        [ testCase "a finished task posts its report's first paragraph under its worker's name, with all of it as a file if there is more, and one that can't is only logged" $ withSystemTempDirectory "announcing" \directory -> do
+        [ testCase "a finished task posts its report's first paragraph under its worker's name, with all of it as a file if there is more and up to ten files with its pictures, and one that can't is only logged" $ withLedger \shared -> withSystemTempDirectory "announcing" \directory -> do
             posted <- newEmptyTMVarIO
             let file = directory <> "/webhook"
             Warp.testWithApplication (pure (\asked' respond -> parseRequestBody lbsBackEnd asked' >>= atomically . putTMVar posted >> respond (responseLBS status200 [] ""))) \port -> do
                 writeFile file ("http://127.0.0.1:" <> show port <> "\n")
                 let posts report files = do
-                        announce file "vovat" report
+                        announce shared file "vovat" report
                         (fields, attached) <- atomically (takeTMVar posted)
                         [(field, Aeson.decodeStrict @Value value) | (field, value) <- fields] @?= [("payload_json", Just (Aeson.object ["username" .= ("vovat" :: Text), "content" .= ("The goat is counted." :: Text), "allowed_mentions" .= Aeson.object ["parse" .= ([] :: [Text])]]))]
                         [(field, info.fileName, info.fileContent) | (field, info) <- attached] @?= files
                 posts "The goat\nis counted." []
+                goats@(goat : _) <- traverse (\number -> Kushim.transact shared (Kushim.append Nothing (Haskcord.blob "image/png" (encodeUtf8 ("goat " <> Text.show number))))) [1 .. 11 :: Int]
+                formulas <- Kushim.transact shared (Kushim.append Nothing (Haskcord.blob "application/pdf" "formulas"))
+                let nameOf' ref = Text.take 8 (Text.drop 4 (Kushim.written ref)) <> ".png"
+                    attachedAs from names = [(encodeUtf8 ("files[" <> Text.show number <> "]"), encodeUtf8 (nameOf' ref), Lazy.fromStrict (encodeUtf8 ("goat " <> Text.show which))) | (number, which, ref) <- zip3 [from :: Int ..] [1 :: Int ..] names]
+                    whole' = Text.unwords (map (Haskcord.showing "goat") goats)
+                posts ("The goat is counted.\n\n" <> Haskcord.showing "goat" goat) (attachedAs 0 [goat])
+                posts ("The goat is counted.\n\n" <> whole') (attachedAs 0 (take 10 goats))
+                posts
+                    ("The goat is counted.\n\nSee [formulas](" <> Kushim.written formulas <> ").\n\n" <> Haskcord.showing "goat" goat)
+                    (("files[0]", "report.md", Lazy.fromStrict (encodeUtf8 ("The goat is counted.\n\nSee [formulas].\n\n![goat](" <> nameOf' goat <> ")"))) : attachedAs 1 [goat])
                 posts "The goat\nis counted.\n\nHow I know: I counted it twice." [("files[0]", "report.md", "The goat\nis counted.\n\nHow I know: I counted it twice.")]
             -- nobody listens there any more
-            announce file "vovat" "The goose too."
+            announce shared file "vovat" "The goose too."
+        , testCase "the files that a report shows or links to come to whoever wrote the task" $
+            withLedger \worker -> withLedger \shared -> withLedger \own -> do
+                goat <- Kushim.transact worker (Kushim.append Nothing (Haskcord.blob "image/png" "a goat"))
+                formulas <- Kushim.transact worker (Kushim.append Nothing (Haskcord.blob "application/pdf" "formulas"))
+                let short ref = Text.take 12 (Kushim.written ref)
+                report <- whole worker ("![the goat](" <> short goat <> "), [formulas](" <> short formulas <> ") and ![a goose](ref:00000000)")
+                report @?= "![the goat](" <> Kushim.written goat <> "), [formulas](" <> Kushim.written formulas <> ") and ![a goose](ref:00000000) [no such event]"
+                counting <- write shared [] "count"
+                carry worker shared report
+                say' shared counting "done" report
+                let Agent hears = hearingFrom shared "Patricia"
+                withAsync (hears own) \_ ->
+                    eventually "the report" own (map (.event.text) <$> (Kushim.lookup "Patricia" >>= mapM_ Kushim.at >> Kushim.query (Kushim.ofKind "task"))) (== [report])
+                traverse (Kushim.transact own . Kushim.get) [goat, formulas] >>= (@?= [Just ("image/png", "a goat"), Just ("application/pdf", "formulas")]) . map (Haskcord.blobIn . (.event))
         , testCase "secrets are printed, and commands have the fakes from then on" $
             Warp.testWithApplication (pure \_ respond -> respond (responseLBS status200 [] "[{\"name\":\"BARLEY_TOKEN\",\"sites\":[\"site.test\"],\"places\":[\"header authorization\"],\"fake\":\"ghp_x\"}]")) \port -> do
                 setEnv "SECRETS" ("http://127.0.0.1:" <> show port)
