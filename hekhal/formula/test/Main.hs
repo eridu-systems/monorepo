@@ -1,3 +1,4 @@
+-- | Where a formula's glyphs and rules come to stand, and which sources aren't read.
 module Main (main) where
 
 import Data.Maybe (isJust, isNothing)
