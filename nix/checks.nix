@@ -3,7 +3,7 @@
 {
   # the sizes of the skills, and a doc comment atop every source file
   texts = pkgs.runCommand "texts" { } ''
-    ${pkgs.python3}/bin/python3 ${./texts-check.py} ${self}
+    ${pkgs.lib.getExe (import ./program.nix pkgs "texts-check" { main = ./texts-check.hs; })} ${self}
     touch $out
   '';
 

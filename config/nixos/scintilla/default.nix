@@ -12,8 +12,8 @@ let
   };
   port = 8081;
   directory = "/data/scintilla";
-  dialect = import ../../../nix/dialect.nix;
-  scintilla = pkgs.writers.writeHaskellBin "scintilla" {
+  scintilla = import ../../../nix/program.nix pkgs "scintilla" {
+    main = builtins.readFile (fill ./scintilla.hs);
     libraries = p: [
       p.aeson
       p.containers
@@ -22,16 +22,7 @@ let
       p.optparse-applicative
       p.text
     ];
-    ghcArgs = [
-      "-X${dialect.language}"
-    ]
-    ++ map (extension: "-X${extension}") dialect.extensions
-    ++ dialect.ghcOptions
-    ++ [
-      "-optl-fuse-ld=mold"
-      "-optl-B${pkgs.mold}/bin"
-    ];
-  } (builtins.readFile (fill ./scintilla.hs));
+  };
 in
 {
   systemd.services.bee-llama = {
