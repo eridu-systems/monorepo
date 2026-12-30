@@ -9,10 +9,7 @@
 }:
 let
   mesh = config.networking.wireguardMesh;
-  package = import ./package.nix {
-    inherit pkgs;
-    packages = merkavah.legacyPackages.${pkgs.stdenv.hostPlatform.system};
-  };
+  package = import ./package.nix merkavah.lib.sessionPackages;
   directory = config.users.users.board.home;
   ledger = "${directory}/ledger.db";
   socket = "/run/feedback-append.socket";
