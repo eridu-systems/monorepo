@@ -23,6 +23,8 @@ let
       hp.cabal-install
       hp.fourmolu
       hp.hiedb
+      pkgs.gitMinimal
+      pkgs.nix
     ];
     shellHook = hiedbShellHook;
   };

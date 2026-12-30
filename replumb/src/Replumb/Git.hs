@@ -1,6 +1,6 @@
 {-# LANGUAGE Trustworthy #-}
 
--- | The @git@ binary as functions, for a qualified import: @import Replumb.Git qualified as Git@, then @Git.commit "message"@. Each runs @git@ in the process's current directory ('Replumb.Files.cd'), with no editor. Those that act show what git prints as it prints it, stdout and stderr (with progress for the commands that talk to a remote); those that ask return what is asked for, as values that a host draws by their type ('status', 'log', 'diff', 'branches', 'remoteGetURL'). A failure throws 'GitFailure': with git's stderr for those that ask, and 'GitExited' with the exit code for those that act, which have shown stderr already.
+-- | The user's @git@ as functions, for a qualified import: @import Replumb.Git qualified as Git@, then @Git.commit "message"@. Each runs @git@ in the process's current directory ('Replumb.Files.cd'), with no editor. Those that act show what git prints as it prints it, stdout and stderr (with progress for the commands that talk to a remote); those that ask return what is asked for, as values that a host draws by their type ('status', 'log', 'diff', 'branches', 'remoteGetURL'). A failure throws 'GitFailure': with git's stderr for those that ask, and 'GitExited' with the exit code for those that act, which have shown stderr already.
 module Replumb.Git (
     Rev (..),
     GitFailure (..),
@@ -48,7 +48,6 @@ import Data.Maybe qualified as Maybe
 import Data.String (IsString)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Replumb.BuildTime (builtIn)
 import Replumb.Command qualified as Command
 import Replumb.Complete (Complete (..), Completion (..), Path (..))
 import Replumb.Diff (FileDiff (..), Hunk (..))
@@ -78,7 +77,7 @@ run :: (MonadUnliftIO m) => [Text] -> m Command.CommandResult
 run = Command.capture . gitCommand
 
 gitCommand :: [Text] -> Command.Command
-gitCommand arguments = Command.command $(builtIn "git") ("-c" : "core.editor=true" : arguments)
+gitCommand arguments = Command.command "git" ("-c" : "core.editor=true" : arguments)
 
 output :: (MonadUnliftIO m) => [Text] -> m Text
 output arguments =

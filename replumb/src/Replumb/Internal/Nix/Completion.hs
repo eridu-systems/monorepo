@@ -16,7 +16,6 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
-import Replumb.BuildTime (builtIn)
 import Replumb.Complete (Complete (..), Completion (..), Path (..))
 import Replumb.Internal.Home (expandHome)
 import System.Directory qualified as Directory
@@ -46,7 +45,7 @@ nix :: [String] -> IO (Maybe ByteString.ByteString)
 nix arguments = either (\(_ :: Exception.IOException) -> Nothing) Monad.join <$> Exception.try (Timeout.timeout 30_000_000 run)
   where
     run = do
-        let command = (Process.proc $(builtIn "nix") (["--extra-experimental-features", "nix-command flakes"] <> arguments)){Process.std_out = Process.CreatePipe, Process.std_err = Process.NoStream, Process.close_fds = True}
+        let command = (Process.proc "nix" (["--extra-experimental-features", "nix-command flakes"] <> arguments)){Process.std_out = Process.CreatePipe, Process.std_err = Process.NoStream, Process.close_fds = True}
         Process.withCreateProcess command \_ output _ handle -> do
             contents <- traverse ByteString.hGetContents output
             code <- Process.waitForProcess handle
