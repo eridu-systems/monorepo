@@ -55,6 +55,9 @@ library
     Merkavah.Discord.Name
     Merkavah.Event
     Merkavah.FFmpeg
+    Merkavah.Feed
+    Merkavah.Feed.Choice
+    Merkavah.Feed.Talk
     Merkavah.Fork
     Merkavah.Fragment
     Merkavah.Import
@@ -248,6 +251,7 @@ test-suite merkavah-spec
     DiscordSpec
     EngineSpec
     FakeServer
+    FeedSpec
     FetchSpec
     ForkSpec
     Goat

@@ -14,6 +14,7 @@ import Kushim (Entry (..), Event (..), Ledger, Mark (..), Mode (..), Ref, Transa
 import Kushim qualified
 import Merkavah.Agent
 import Merkavah.Event
+import Merkavah.Feed (tellFeed)
 import Merkavah.Inference (Coming (..), InferenceFailed (..), Request (..), Response (..), Stop (Truncated), Usage (..), askedToWait, inferEach, takesFiles, wait)
 import Merkavah.Inference qualified as Inference
 import Merkavah.Listening (tellUnread)
@@ -36,12 +37,14 @@ conversation model tool projection branch = answering model.lateResults tool bra
         awaitOn ledger branch next >>= \case
             (_, Send) -> onBranch ledger branch (toList <$> previousRequest) >>= mapM_ (send model ledger branch)
             (_, Break request') -> conclude ledger branch request' (BrokeOff "the agent stopped") Nothing Nothing
-            (_, Ask _) -> do
+            (_, Ask{}) -> do
                 model.before (saying ledger)
                 -- by now there may be more to ask with
                 awaitOn ledger branch next >>= \case
                     -- the projection may wait for folds, which move the branch
-                    (end, Ask anew) -> tellUnread ledger branch end >>= \told' -> unless told' (whileAt ledger branch end (ask model tool.name projection anew ledger branch end))
+                    (end, Ask{anew, begins}) -> do
+                        isTold <- (||) <$> tellUnread ledger branch end <*> if begins then tellFeed ledger branch end else pure False
+                        unless isTold (whileAt ledger branch end (ask model tool.name projection anew ledger branch end))
                     _ -> pure ()
     -- once, also if the agent was stopped since
     saying ledger what = do
@@ -71,8 +74,8 @@ data Next
       Send
     | -- | Nothing more will come of the answer to the request, of which there is some.
       Break Ref
-    | -- | Make the next request, anew if this one can't be answered.
-      Ask Bool
+    | -- | Make the next request, anew if this one can't be answered, which may begin a turn.
+      Ask {anew, begins :: Bool}
 
 -- | Whether the turn is over: there is nothing to do, and no call that it waits for.
 isResting :: Transaction RO Bool
@@ -81,7 +84,7 @@ isResting = (&&) . isNothing <$> next <*> (lastRequest >>= maybe (pure True) (fm
 next :: Transaction RO (Maybe Next)
 next =
     lastRequest >>= \case
-        Nothing -> fmap (const (Ask False)) . listToMaybe <$> Kushim.query (Kushim.oldest 1 (ofKind ".woken"))
+        Nothing -> fmap (const Ask{anew = False, begins = True}) . listToMaybe <$> Kushim.query (Kushim.oldest 1 (ofKind ".woken"))
         Just request' -> do
             ends <- Kushim.query (Kushim.links ".request" request'.ref <> ofKind ".answered")
             outputs <- outputsOf request'.ref
@@ -93,8 +96,9 @@ next =
                     | otherwise -> Just (Break request'.ref)
                 Just ending
                     | not (Map.null open) -> Nothing
-                    | Rejected _ <- ending -> if isWoken || known ".keep" request' /= Just "0" then Just (Ask True) else Nothing
-                    | isWoken || unfinished ending || any ((== "call") . (.event.kind)) outputs -> Just (Ask False)
+                    | Rejected _ <- ending -> if isWoken || known ".keep" request' /= Just "0" then Just Ask{anew = True, begins = isWoken} else Nothing
+                    | unfinished ending || any ((== "call") . (.event.kind)) outputs -> Just Ask{anew = False, begins = False}
+                    | isWoken -> Just Ask{anew = False, begins = True}
                     | otherwise -> Nothing
   where
     unfinished = \case

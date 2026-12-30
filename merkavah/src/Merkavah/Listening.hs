@@ -1,5 +1,5 @@
 -- | What an agent hears of a conversation, wherever that is: what calls it, with what was said shortly before, and what is said shortly after that or after its own words.
-module Merkavah.Listening (About (..), passedOn, deaf, missed, tellUnread, unreadIn, newestFifty, sinceRead, hasRead) where
+module Merkavah.Listening (About (..), passedOn, deaf, missed, tellUnread, unreadIn, people, newestFifty, sinceRead, hasRead, hasOpened, shownBy) where
 
 import Control.Monad (guard, unless, void, when)
 import Data.Containers.ListUtils (nubOrd)
@@ -9,6 +9,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Ord (Down (..))
+import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -19,7 +20,7 @@ import Merkavah.Agent (appendAfter, onBranch, readerMark)
 import Merkavah.Event (known, linked, newEvent, ofKinds, timeOf, timed, woken)
 import Merkavah.Moment (Moment, shown)
 import Merkavah.Moment qualified as Moment
-import Merkavah.Word (isWordIn)
+import Merkavah.Word (isNamedIn)
 
 -- | What there is to know of something that happened to a message: @isSaid@ if it is the message itself.
 data About message = About {message :: message, at :: UTCTime, isSaid, isOwn, calls :: Bool}
@@ -52,10 +53,9 @@ deaf ledger branch place isHeard why = do
 
 -- | Keeps beside the agent's branch that a message came by in the place without being shown to it, given the event that it would have been shown.
 missed :: Mark -> Text -> Event -> Transaction RW ()
-missed branch place message = void (Kushim.extend (missedMark branch) (newEvent ".missed" (Map.toList about <> [("place", place)] <> [("named", "yes") | spaced branch.name `isWordIn` spaced message.text]) ""))
+missed branch place message = void (Kushim.extend (missedMark branch) (newEvent ".missed" (Map.toList about <> [("place", place)] <> [("named", "yes") | branch.name `isNamedIn` message.text]) ""))
   where
     about = Map.restrictKeys message.header (Set.fromList ("by" : "date" : "at" : ".sec" : ".zone" : identity))
-    spaced = Text.replace "-" " "
 
 missedMark :: Mark -> Mark
 missedMark branch = readerMark branch "missed"
@@ -79,9 +79,9 @@ tellUnread ledger branch end = do
                 Kushim.at until'
                 new <- Kushim.query (foldMap Kushim.since told <> ofKind ".missed")
                 Kushim.at end
-                later <- Kushim.query (foldMap (Kushim.since . (.ref)) (listToMaybe new) <> ofKinds ["discord", "heard"])
+                later <- foldMap (shownBy . Kushim.since . (.ref)) (listToMaybe new)
                 lastReads <- foldMap (Kushim.query . lastRead) (nubOrd (mapMaybe (known "place") new))
-                pure (Just (until', filter ((`notElem` map about later) . about) (foldr after new lastReads)))
+                pure (Just (until', filter (not . any (`Set.member` later) . namesIn) (foldr after new lastReads)))
     case found of
         Nothing -> pure False
         Just (until', unread) -> do
@@ -113,16 +113,20 @@ unreadIn now unread = Text.intercalate "\n" (map line (take 8 places) <> ["and "
                     <> ": "
                     <> Text.show (length messages)
                     <> foldMap ((" since " <>) . clock) (timeOf first)
-                    <> people (nubOrd (mapMaybe (known "by") (NonEmpty.toList messages)))
+                    <> foldMap ((", by " <>) . people) (NonEmpty.nonEmpty (nubOrd (mapMaybe (known "by") (NonEmpty.toList messages))))
                     <> (if named > 0 then ", " <> Text.show named <> " with your name in them" else "")
     clock time = if day time == day now then Text.drop 11 (shown time) else shown time
     day = Text.take 10 . shown
-    people = \case
-        [] -> ""
-        [one] -> ", by " <> one
-        several' | length several' <= 3 -> ", by " <> Text.intercalate ", " (init several') <> " and " <> last several'
-        several' -> ", by " <> Text.intercalate ", " (take 3 several') <> " and " <> Text.show (length several' - 3) <> " more"
     several count what = Text.show count <> " " <> what <> (if count == 1 then "" else "s")
+
+-- | The names in a sentence, of more than three the first three.
+people :: NonEmpty Text -> Text
+people names
+    | null others = one
+    | length names <= 3 = Text.intercalate ", " (NonEmpty.init names) <> " and " <> NonEmpty.last names
+    | otherwise = Text.intercalate ", " (NonEmpty.take 3 names) <> " and " <> Text.show (length names - 3) <> " more"
+  where
+    one :| others = names
 
 -- | What came to the place after what the agent on the branch has read there. A fork has read what its original had.
 sinceRead :: Ledger -> Mark -> Text -> IO Where
@@ -131,9 +135,28 @@ sinceRead ledger branch place = foldMap (foldMap Kushim.since . linked ".to") <$
 lastRead :: Text -> Where
 lastRead place = Kushim.newest 1 (ofKind ".read" <> Kushim.field "place" place)
 
--- | Keeps on the branch that the agent has read the place up to this message, which may be on another ledger.
-hasRead :: Ledger -> Mark -> Text -> Entry -> IO ()
-hasRead ledger branch place message = void (Kushim.transact ledger (Kushim.extend branch (newEvent ".read" ([("place", place), (".to", Kushim.written message.ref)] <> Map.toList (Map.restrictKeys message.event.header (Set.fromList identity))) "")))
+-- | Keeps on the branch that the agent was given these messages, and has read the place up to the last of them, which may be on another ledger.
+hasRead :: Ledger -> Mark -> Text -> NonEmpty Entry -> IO ()
+hasRead ledger branch place messages = gaveMessages ledger branch ".read" ([("place", place), (".to", Kushim.written message.ref)] <> Map.toList (Map.restrictKeys message.event.header (Set.fromList identity))) (NonEmpty.toList messages)
+  where
+    message = NonEmpty.last messages
+
+-- | Keeps on the branch that the agent was given these messages.
+hasOpened :: Ledger -> Mark -> [Entry] -> IO ()
+hasOpened ledger branch = gaveMessages ledger branch ".opened" []
+
+gaveMessages :: Ledger -> Mark -> Text -> [(Text, Text)] -> [Entry] -> IO ()
+gaveMessages ledger branch kind fields messages = do
+    at <- Moment.now
+    void (Kushim.transact ledger (Kushim.extend branch (newEvent kind (fields <> [(".messages", Text.unwords (concatMap namesIn messages))] <> timed at) "")))
+
+-- | The names of the messages that the event is about.
+namesIn :: Entry -> [Text]
+namesIn entry = mapMaybe (`known` entry) identity <> foldMap Text.words (known ".messages" entry)
+
+-- | The names of the messages that the agent was shown, or gave itself to read, by the events that meet the condition.
+shownBy :: Where -> Transaction RO (Set Text)
+shownBy condition = foldMap (\kind -> Set.fromList . concatMap namesIn <$> Kushim.query (condition <> ofKind kind)) ["discord", "heard", ".read", ".opened"]
 
 -- | The newest fifty events that meet the condition and pass the test, oldest first.
 newestFifty :: Where -> (Entry -> Bool) -> Transaction RO [Entry]

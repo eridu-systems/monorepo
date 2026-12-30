@@ -1,18 +1,28 @@
 -- | The short names that events have where people and models read them.
-module Merkavah.Word (word, has, isWordIn) where
+module Merkavah.Word (word, has, mayHave, isWordIn, isNamedIn) where
 
 import Data.Bits (shiftR)
-import Data.Char (isAlphaNum)
+import Data.Char (isAlphaNum, isAscii)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Read (hexadecimal)
-import Kushim (Ref (..))
+import Kushim (Ref (..), SQLData (..), Where (..))
 
 -- | Whether the words are in the text, however they are spaced and capitalised.
 has :: Text -> Text -> Bool
 has words' text = plain words' `Text.isInfixOf` plain text
   where
     plain = Text.toCaseFold . Text.unwords . Text.words
+
+-- | The events that 'has' may find the words in, which SQLite finds faster.
+mayHave :: Text -> Where
+mayHave words' = foldMap (\piece -> Where "body LIKE ?" [SQLText ("%" <> piece <> "%")]) (filter (not . Text.null) (Text.split (\character -> not (isAscii character && isAlphaNum character)) words'))
+
+-- | 'isWordIn' for the name of an agent, whose hyphens can be spaces.
+isNamedIn :: Text -> Text -> Bool
+isNamedIn name text = spaced name `isWordIn` spaced text
+  where
+    spaced = Text.replace "-" " "
 
 -- | Whether the name is in the text and no part of a longer word.
 isWordIn :: Text -> Text -> Bool

@@ -36,6 +36,8 @@ import Merkavah.Alarm qualified as Alarm
 import Merkavah.Channel qualified as Channel
 import Merkavah.Discord qualified as Discord
 import Merkavah.Event hiding (asked, ended, running)
+import Merkavah.Feed qualified as Feed
+import Merkavah.Feed.Talk qualified as Talk
 import Merkavah.Inference qualified as Inference
 import Merkavah.Inference.Metadata (CachePricing (..))
 import Merkavah.KeepWarm (keepWarmAt, worthwhile)
@@ -439,6 +441,26 @@ tests =
                     tell ledger "nammu" "ninshubur" "Good morning."
                     ended ledger "nammu" 1
                 unreadOf ledger >>= (@?= ["general on granary: 2, by Ada and Enki, 1 with your name in them"])
+        , testCase "a feed comes with what wakes an agent, not in the middle of a turn, and wakes it by itself never" $
+            withLedger \ledger -> do
+                time <- getCurrentTime
+                [begun, spoken, today] <- mapM (\hours -> Moment <$> utcToLocalZonedTime (addUTCTime (3600 * hours) time)) [-8, -7, 0]
+                let message = Talk.Message{name = "1", place = "#barley", by = "Ada", isOwn = False, isPrivate = False, at = spoken, text = "Nine sacks came.", answers = Nothing}
+                    source happenings = Feed.Happenings \_ _ -> pure (happenings, source [])
+                    refreshed at = Feed.refresh ledger "nammu" (\_ -> id) at
+                    -- it is ready once the turn goes on
+                    ready _ = "" <$ refreshed today (Feed.reading [source [Talk.Said message]])
+                _ <- refreshed begun (Feed.reading [])
+                replies <- answers [Stream (stream [calling "a" "1"]), Stream (stream [saying "Done."]), Stream (stream [saying "Noted."]), Stream (stream [saying "Bye."])]
+                withReplies replies \url _ -> running ledger (nammu url ready) do
+                    tell ledger "nammu" "ninshubur" "Count them."
+                    ended ledger "nammu" 2
+                    threadDelay 500_000
+                    tell ledger "nammu" "ninshubur" "And now?"
+                    ended ledger "nammu" 3
+                    tell ledger "nammu" "ninshubur" "Bye."
+                    ended ledger "nammu" 4
+                    filter (`elem` [".woken", "feed", ".request"]) <$> branchKinds ledger "nammu" >>= (@?= [".woken", ".request", ".request", ".woken", "feed", ".request", ".woken", ".request"])
         , testCase "of what an agent wasn't shown the places that name it come first, then the newest, and at most eight" $ do
             today <- now
             let Moment time = today

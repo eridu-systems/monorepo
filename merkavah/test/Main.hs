@@ -11,6 +11,7 @@ import Data.Text qualified as Text
 import DirectorySpec qualified
 import DiscordSpec qualified
 import EngineSpec qualified
+import FeedSpec qualified
 import FetchSpec qualified
 import ForkSpec qualified
 import GHC.IO.Encoding qualified as Encoding
@@ -60,6 +61,7 @@ main =
             , DirectorySpec.tests
             , DiscordSpec.tests
             , EngineSpec.tests
+            , FeedSpec.tests
             , FetchSpec.tests
             , ForkSpec.tests
             , HTMLSpec.tests

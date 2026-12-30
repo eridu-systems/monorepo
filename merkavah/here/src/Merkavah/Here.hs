@@ -1,5 +1,5 @@
 -- | What an agent's statements can do with the ledger, as the agent.
-module Merkavah.Here (here, tell, ask, feedback, fork, endFork, become, reply, react, blob, setAlarm, cancelAlarm, stopCall, codeOf, outputOf, runInput, again, againIn, wrote, readSkill, module Merkavah.Web) where
+module Merkavah.Here (here, tell, ask, feedback, fork, endFork, become, reply, react, conversation, blob, setAlarm, cancelAlarm, stopCall, codeOf, outputOf, runInput, again, againIn, wrote, readSkill, module Merkavah.Web) where
 
 import Control.Applicative ((<|>))
 import Control.Monad (filterM, void)
@@ -19,7 +19,7 @@ import Merkavah.Channel qualified as Channel
 import Merkavah.Discord qualified as Discord
 import Merkavah.Event (asked, callIn, linked, newEvent, note, stop)
 import Merkavah.Feedback qualified as Feedback
-import Merkavah.Here.Pictures (attached, embedded)
+import Merkavah.Here.Pictures (attached, embedded, messages)
 import Merkavah.Here.Pictures qualified as Pictures
 import Merkavah.Moment (now)
 import Merkavah.Replumb (sourceOf)
@@ -88,6 +88,10 @@ reply words' text =
 -- | Reacts to a message in a channel or on Discord, given as 'reply' takes it: @react "how much barley" "👍"@, or on Discord with an emoji of the server, @":blob:"@. In a channel it can be any text, with pictures as in 'tell', and is said right off the message, not at the channel's end. Whose message it is hears it, and is woken only by its name.
 react :: Text -> Text -> IO ()
 react words' emoji = toMessage words' (\ledger own message -> Discord.react ledger own message emoji) (\ledger own message -> embedded ledger emoji >>= Channel.react ledger own message)
+
+-- | Shows the conversation that a message in a channel or on Discord is part of, whether you were in it or not, given as 'reply' takes the message, such as by words from a "feed" event: @conversation "how much barley"@.
+conversation :: Text -> IO Display
+conversation words' = toMessage words' (\ledger own message -> Discord.around ledger own message >>= messages ledger) (\ledger own message -> Channel.around ledger own message >>= messages ledger)
 
 toMessage :: forall a. Text -> (Ledger -> Mark -> Discord.Event -> IO a) -> (Ledger -> Mark -> Channel.Message -> IO a) -> IO a
 toMessage words' onDiscord inChannel = here \ledger own -> do
