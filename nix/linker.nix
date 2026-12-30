@@ -4,7 +4,7 @@
   runCommand,
   runtimeShell,
   removeReferencesTo,
-  mold-unwrapped,
+  callPackage,
   stdenv,
 }:
 let
@@ -21,7 +21,7 @@ runCommand "linker" { nativeBuildInputs = [ removeReferencesTo ]; } ''
   cp --parents --no-preserve=mode bin/gcc libexec/gcc/*/*/collect2 lib/gcc/*/*/{crt*.o,libgcc.a,libgcc_eh.a} $out
   chmod +x $out/bin/gcc $out/libexec/gcc/*/*/collect2
   cp ${binutils}/bin/as $out/libexec/gcc/*/*/
-  ln -s ${mold-unwrapped}/bin/ld.mold $out/libexec/gcc/*/*/
+  ln -s ${callPackage ./mold-x86-64.nix { }}/bin/ld.mold $out/libexec/gcc/*/*/
   find $out -type f -exec remove-references-to -t ${gcc} -t ${binutils} -t ${stdenv.cc.libc.dev} {} +
   cat > $out/bin/cc <<EOF
   #!${runtimeShell}

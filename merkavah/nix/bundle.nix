@@ -4,7 +4,6 @@
   lib,
   runCommand,
   binutils-unwrapped,
-  mold-unwrapped,
   patchelf,
   pkgs,
   stdenv,
@@ -38,7 +37,9 @@ let
           "linker/bin/gcc" = "${gcc}/bin/gcc";
           "linker/libexec/gcc/${target}/collect2" = "${gcc}/libexec/gcc/${target}/collect2";
           "linker/libexec/gcc/${target}/as" = "${binutils-unwrapped}/bin/as";
-          "linker/libexec/gcc/${target}/ld.mold" = "${mold-unwrapped}/bin/mold";
+          "linker/libexec/gcc/${target}/ld.mold" = "${
+            pkgs.callPackage ../../nix/mold-x86-64.nix { }
+          }/bin/mold";
         }
         // lib.genAttrs' [ "crtbegin.o" "crtbeginS.o" "crtend.o" "crtendS.o" "libgcc.a" "libgcc_eh.a" ] (
           file: lib.nameValuePair "linker/lib/gcc/${target}/${file}" "${gcc}/lib/gcc/${target}/${file}"
