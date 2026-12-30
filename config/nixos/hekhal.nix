@@ -7,21 +7,31 @@
 # Each build has a socket of its own, and this unit's is the one of the build
 # that was current at login: the first window of a build switched to since
 # starts its server itself, which retires this one.
-{ apps, lib, ... }:
+{
+  apps,
+  lib,
+  pkgs,
+  ...
+}:
 let
   programs = [ "hekhal" ];
 in
 {
   systemd.user.sockets = lib.genAttrs programs (name: {
     wantedBy = [ "sockets.target" ];
-    # the name hekhal's client gives it (Hekhal.Internal.Client.socketPath)
-    listenStreams = [
-      "%t/hekhal/${
-        builtins.unsafeDiscardStringContext (baseNameOf apps.${name}.passthru.unwrapped.outPath)
-      }.sock"
-    ];
     socketConfig.DirectoryMode = "0700";
   });
+
+  # The name hekhal's client gives it (Hekhal.Internal.Client.socketPath), which is known once the program is built.
+  systemd.packages = map (
+    name:
+    pkgs.runCommand "${name}-socket" { } ''
+      mkdir -p $out/lib/systemd/user/${name}.socket.d
+      printf '[Socket]\nListenStream=%%t/hekhal/%s.sock\n' "$(basename ${
+        apps.${name}.passthru.unwrapped
+      })" > $out/lib/systemd/user/${name}.socket.d/path.conf
+    ''
+  ) programs;
 
   systemd.user.services = lib.genAttrs programs (name: {
     # the terminal's own program has loaded by the time it is asked for, on a desktop: each login of an agent has a user manager too

@@ -7,7 +7,6 @@ let
   newer = apps.hekhal.passthru.unwrapped.overrideAttrs (previous: {
     postInstall = (previous.postInstall or "") + "# a newer build\n";
   });
-  socket = "${builtins.unsafeDiscardStringContext (baseNameOf apps.hekhal.passthru.unwrapped.outPath)}.sock";
 in
 pkgs.testers.runNixOSTest {
   name = "hekhal-service";
@@ -30,6 +29,7 @@ pkgs.testers.runNixOSTest {
     import datetime
     import shlex
 
+    socket = "${apps.hekhal.passthru.unwrapped}".split("/")[-1] + ".sock"
     environment = "XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus HOME=/home/alice"
 
     def alice(command):
@@ -151,8 +151,8 @@ pkgs.testers.runNixOSTest {
 
     with subtest("a client whose server does not answer gives up with a message"):
         alice("mkdir -p -m 700 /tmp/silent/hekhal")
-        terminal("listener", "python3 -c \"import socket,time; s=socket.socket(socket.AF_UNIX); s.bind('/tmp/silent/hekhal/${socket}'); s.listen(8); time.sleep(600)\"")
-        machine.wait_until_succeeds("runuser -u alice -- python3 -c \"import socket; socket.socket(socket.AF_UNIX).connect('/tmp/silent/hekhal/${socket}')\"")
+        terminal("listener", f"python3 -c \"import socket,time; s=socket.socket(socket.AF_UNIX); s.bind('/tmp/silent/hekhal/{socket}'); s.listen(8); time.sleep(600)\"")
+        machine.wait_until_succeeds(f"runuser -u alice -- python3 -c \"import socket; socket.socket(socket.AF_UNIX).connect('/tmp/silent/hekhal/{socket}')\"")
         terminal("silent", "XDG_RUNTIME_DIR=/tmp/silent ${apps.hekhal}/bin/hekhal; echo STATUS=$?; sleep 600")
         shows("silent", "has not answered", 30)
         shows("silent", "STATUS=1", 5)
