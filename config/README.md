@@ -10,7 +10,7 @@ NixOS configurations of our machines:
 Directories:
 
 - `hosts/`: per machine
-- `nixos/`: shared modules. `merkavah-v3` is the agents, `ci` the tests, `merge-runner` and `deploy` deployment, `publish` the public mirror.
+- `nixos/`: shared modules. `merkavah-v3` is the agents, `ci` the tests, `merge-runner` and `deploy` deployment, `publish` the public mirror, `feedback` what strangers write to us.
 - `apps/`: programs, each wrapped with its configuration, so that nothing is written to `$HOME`
 - `example/`: made-up values for all that is private here (names, keys, addresses), so that everything builds without it
 - `tests/`: VMs

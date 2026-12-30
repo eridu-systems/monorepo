@@ -15,6 +15,7 @@
     ./merge-runner
     ./publish
     ./board.nix
+    ./feedback
     ./logins-client.nix
     ./searxng.nix
     ./web-browser.nix

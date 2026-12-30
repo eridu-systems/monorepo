@@ -89,6 +89,7 @@ let
           own
           // {
             MERKAVAH_HEARING = import ../../../merkavah/nix/hearing.nix { inherit pkgs; };
+            MERKAVAH_FEEDBACK = "@board";
             MERKAVAH_SEARXNG = config.eridu.web.searxng;
             MERKAVAH_BROWSER = config.eridu.web.browser;
             MERKAVAH_COMPUTER = "/run/computer/${name}";

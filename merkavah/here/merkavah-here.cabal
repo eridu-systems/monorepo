@@ -17,6 +17,7 @@ library
   ghc-options:        -Wall -haddock
   hs-source-dirs:     src
   exposed-modules:
+    Merkavah.Feedback
     Merkavah.Here
     Merkavah.Here.Channel
     Merkavah.Here.Computer
@@ -38,6 +39,7 @@ library
     , haskcord
     , http-client
     , http-client-tls
+    , http-types
     , kushim
     , merkavah
     , process

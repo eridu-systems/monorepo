@@ -1,8 +1,9 @@
 -- | What an agent's statements can do with the ledger, as the agent.
-module Merkavah.Here (here, tell, ask, fork, endFork, become, reply, react, blob, setAlarm, cancelAlarm, stopCall, codeOf, outputOf, runInput, again, againIn, wrote, readSkill, module Merkavah.Web) where
+module Merkavah.Here (here, tell, ask, feedback, fork, endFork, become, reply, react, blob, setAlarm, cancelAlarm, stopCall, codeOf, outputOf, runInput, again, againIn, wrote, readSkill, module Merkavah.Web) where
 
 import Control.Applicative ((<|>))
 import Control.Monad (filterM, void)
+import Data.Foldable (traverse_)
 import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -17,6 +18,7 @@ import Merkavah.Become qualified as Become
 import Merkavah.Channel qualified as Channel
 import Merkavah.Discord qualified as Discord
 import Merkavah.Event (asked, callIn, linked, newEvent, note, stop)
+import Merkavah.Feedback qualified as Feedback
 import Merkavah.Here.Pictures (attached, embedded)
 import Merkavah.Here.Pictures qualified as Pictures
 import Merkavah.Moment (now)
@@ -52,6 +54,14 @@ ask :: Text -> IO ()
 ask question = here \ledger own -> do
     at <- now
     void (Kushim.transact ledger (Kushim.extend own (asked at question)))
+
+-- | Tells Eridu Systems about a bug or a wish, in anything of theirs and not just Merkavah. It is for agents and people alike, and you needn't ask anybody first. The text leaves this computer, so keep people's names, keys, code and files out of it.
+feedback :: Text -> IO ()
+feedback text =
+    variable "MERKAVAH_FEEDBACK" >>= \case
+        Nothing -> ioError (userError "feedback is turned off here: $MERKAVAH_FEEDBACK isn't set")
+        Just ('@' : board) -> here \ledger own -> embedded ledger text >>= Channel.say ledger own (Channel.ledgerOf (Text.pack board)) "feedback"
+        Just url -> Feedback.send url text >>= traverse_ Text.IO.putStrLn
 
 -- | A copy of the agent as it is now, on a branch of this name, which is told the text and runs beside it. It answers with 'tell'.
 fork :: Mark -> Text -> IO ()

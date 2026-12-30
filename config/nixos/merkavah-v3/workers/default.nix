@@ -60,6 +60,7 @@ let
   environment = {
     RELAYER = "http://${mesh.hosts.ur.address}:8200/v1";
     RELAYER_KEY = "${home}/relayer-key";
+    MERKAVAH_FEEDBACK = "@board";
     MERKAVAH_SEARXNG = "http://${mesh.hosts.ur.address}:8888";
     XDG_DATA_HOME = "${home}/share";
     GIT_SSH_COMMAND = "ssh -i ${home}/id -o IdentitiesOnly=yes -o BatchMode=yes";

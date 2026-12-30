@@ -226,6 +226,7 @@ let
     ++ nixpkgs.lib.optionals (agentsHost != "eridu") [
       ./hosts/eridu/agents-git.nix
       ./hosts/eridu/public-git.nix
+      ./hosts/eridu/feedback.nix
       { eridu.deploy.from = agentsHost; }
     ];
   };
@@ -281,6 +282,7 @@ flake-utils.lib.eachSystem [ "x86_64-linux" ] (system: {
     boot-fallback = import ./tests/boot-fallback.nix { inherit pkgs; };
     tpm-unlock = import ./tests/tpm-unlock.nix { inherit pkgs lanzaboote; };
     published-git = import ./tests/published-git.nix { inherit pkgs; };
+    feedback = import ./tests/feedback.nix { inherit pkgs kushim merkavah; };
     discord-haskell = import ./tests/discord-haskell.nix { inherit pkgs; };
     searxng = import ./tests/searxng.nix { inherit pkgs; };
     reports = import ./tests/reports.nix { inherit pkgs; };

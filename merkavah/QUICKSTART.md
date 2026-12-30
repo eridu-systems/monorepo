@@ -36,4 +36,6 @@ For a new version, run the first command again. It keeps your agent as it is.
 - `~/.local/state/merkavah/ledger.db`: all that was said and done. Nothing copies it anywhere; what the agent reads goes to the model's API.
 - `~/.local/share/applications/merkavah.desktop`: the entry in the menu.
 
+Your agent can tell Eridu Systems, who make merkavah, of a bug or a wish by itself, without asking you, which sends its words and the version of merkavah: to turn that off for new conversations, delete the line with `MERKAVAH_FEEDBACK` in `main.hs`.
+
 To be rid of it, delete these, and `~/.cache/merkavah`.
