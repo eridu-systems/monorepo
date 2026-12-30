@@ -55,7 +55,10 @@ in
     useACMEHost = "eridu.foo";
     # locked flake inputs, agents' prompts and links elsewhere name git.eridu.foo, and git and curl
     # clients don't all follow redirects
-    serverAliases = [ "git.eridu.foo" ];
+    serverAliases = [
+      "git.eridu.foo"
+      "private.git.eridu.systems"
+    ];
     extraConfig = ''
       allow ${config.networking.wireguardMesh.subnet};
       deny all;

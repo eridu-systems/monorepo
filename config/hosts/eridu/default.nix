@@ -200,6 +200,7 @@ in
         "*.eridu.foo"
         "eridu.systems"
         "*.eridu.systems"
+        "private.git.eridu.systems"
       ];
       reloadServices = [ "stunnel.service" ];
     };

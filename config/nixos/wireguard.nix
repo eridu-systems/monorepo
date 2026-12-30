@@ -276,6 +276,7 @@ in
       {
         ${cfg.hosts.${cfg.hub}.address} = [
           "git.${cfg.endpoint}"
+          "private.git.${cfg.endpoint}"
           "git.eridu.foo"
         ];
       }
