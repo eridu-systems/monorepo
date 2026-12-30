@@ -63,7 +63,7 @@ test-suite spec
   type:           exitcode-stdio-1.0
   hs-source-dirs: test
   main-is:        Main.hs
-  ghc-options:    -threaded -rtsopts "-with-rtsopts=-T"
+  ghc-options:    -threaded -rtsopts "-with-rtsopts=-T -N8"
   build-depends:
     , async
     , base
