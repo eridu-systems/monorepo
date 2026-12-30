@@ -158,7 +158,7 @@ running transport action = withSystemTempDirectory "mcp" \directory -> do
     setEnv "MERKAVAH_LEDGER" (directory </> "ledger.db")
     Kushim.withLedger (directory </> "ledger.db") \ledger -> do
         void (Kushim.transact ledger (Kushim.extend "nammu" (newEvent "told" [] "Good morning.")))
-        let given = Settings{cache = directory </> "cache", kept = directory </> "kept", settling = 1, pause = 1, polling = 60, rate = Rate{capacity = 60_000, perMinute = 1_000}}
+        let given = Settings{cache = directory </> "cache", kept = directory </> "kept", settling = 1, pause = 1, polling = 60, rate = Rate{capacity = 60_000, perMinute = 10_000}}
             Agent start = serverWith given "barn" transport "nammu"
         withAsync (start ledger) \_ -> do
             place <- waitFor (listToMaybe . filter ((== ".socket") . takeExtension) <$> listDirectory (directory </> "cache"))
