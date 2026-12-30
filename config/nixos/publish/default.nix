@@ -73,8 +73,7 @@ in
         inherit name;
         main = ./main.hs;
         libraries =
-          packages:
-          import ../merkavah-v3/workers/library.nix packages ++ [ packages.eridu-publish ];
+          packages: import ../merkavah-v3/workers/library.nix packages ++ [ packages.eridu-publish ];
       };
     };
   };

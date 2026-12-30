@@ -232,8 +232,7 @@ let
   };
   # the Haskell packages of the services
   project =
-    import ../nix/project.nix
-      (merkavah.legacyPackages.x86_64-linux.callPackage ({ pkgs }: pkgs) { })
+    import ../nix/project.nix (merkavah.legacyPackages.x86_64-linux.callPackage ({ pkgs }: pkgs) { })
       [
         "eridu-feedback"
         "eridu-merge-runner"

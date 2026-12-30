@@ -131,11 +131,12 @@ tests =
 -- | A call of a real Chat Completions server, for a run that names one (@MERKAVAH_INFER_LIVE@ is its URL up to @/chat/completions@, @MERKAVAH_INFER_LIVE_MODEL@ the model): the server writes something and counts the tokens.
 live :: Tasty.TestTree
 live =
-    HUnit.testCase "a real Chat Completions server answers, with its tokens counted" $ Environment.lookupEnv "MERKAVAH_INFER_LIVE" >>= Foldable.traverse_ \url -> do
-        model <- maybe "" Text.pack <$> Environment.lookupEnv "MERKAVAH_INFER_LIVE_MODEL"
-        response <- infer (Request{endpoint = Endpoint{url = Text.pack url, key = NoKey, kind = ChatCompletions}, model, effort = None, thoughts = Summaries, messages = [User (say "Say hello in one short sentence.")], tools = [], session = Nothing, maxOutput = Just 64})
-        HUnit.assertBool ("some words: " <> show response) (not (Text.null response.answer))
-        HUnit.assertBool ("counted tokens: " <> show response.usage) (any (\usage -> usage.input > 0 && usage.output > 0) response.usage)
+    HUnit.testCase "a real Chat Completions server answers, with its tokens counted" $
+        Environment.lookupEnv "MERKAVAH_INFER_LIVE" >>= Foldable.traverse_ \url -> do
+            model <- maybe "" Text.pack <$> Environment.lookupEnv "MERKAVAH_INFER_LIVE_MODEL"
+            response <- infer (Request{endpoint = Endpoint{url = Text.pack url, key = NoKey, kind = ChatCompletions}, model, effort = None, thoughts = Summaries, messages = [User (say "Say hello in one short sentence.")], tools = [], session = Nothing, maxOutput = Just 64})
+            HUnit.assertBool ("some words: " <> show response) (not (Text.null response.answer))
+            HUnit.assertBool ("counted tokens: " <> show response.usage) (any (\usage -> usage.input > 0 && usage.output > 0) response.usage)
 
 messagesTests :: [Tasty.TestTree]
 messagesTests =
