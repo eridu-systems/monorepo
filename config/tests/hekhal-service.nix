@@ -10,6 +10,7 @@ let
 in
 pkgs.testers.runNixOSTest {
   name = "hekhal-service";
+  defaults = ../../nix/vm-store.nix;
   nodes.machine = {
     imports = [ ../nixos/hekhal.nix ];
     _module.args.apps = apps;

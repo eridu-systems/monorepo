@@ -26,6 +26,7 @@ pkgs.testers.runNixOSTest {
     inherit kushim merkavah;
     agentsHost = "ur";
   };
+  defaults = ../../nix/vm-store.nix;
   nodes.eridu =
     { lib, ... }:
     {

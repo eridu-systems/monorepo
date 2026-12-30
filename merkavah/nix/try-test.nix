@@ -12,6 +12,7 @@ in
 testers.runNixOSTest {
   name = "merkavah-try";
   enableOCR = true;
+  defaults = ../../nix/vm-store.nix;
   nodes.machine = {
     users.users.ada = {
       isNormalUser = true;

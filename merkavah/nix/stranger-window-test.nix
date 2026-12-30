@@ -10,6 +10,7 @@ let
 in
 testers.runNixOSTest {
   name = "merkavah-stranger-window";
+  defaults = ../../nix/vm-store.nix;
   nodes.machine = {
     users.users.ada = {
       isNormalUser = true;

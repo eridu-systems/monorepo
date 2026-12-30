@@ -9,6 +9,7 @@ let
 in
 testers.runNixOSTest {
   name = "merkavah-stranger";
+  defaults = ../../nix/vm-store.nix;
   nodes.machine = {
     users.users.ada = {
       isNormalUser = true;
