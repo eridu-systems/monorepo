@@ -1,5 +1,5 @@
 -- | Tests of "Replumb.Command": running commands, their output, limits and terminal.
-module CommandSpec (tests, terminalTests, environmentTests) where
+module CommandSpec (tests) where
 
 import Control.Concurrent qualified as Concurrent
 import Control.Concurrent.Async qualified as Async
@@ -43,9 +43,12 @@ pieces =
         "HOLE" -> [Interpolated 0 "x"]
         chunk -> [Literal chunk]
 
--- | The tests of the command.
+-- | Tests of commands. Those of the environment run when no other does.
 tests :: Tasty.TestTree
-tests =
+tests = Tasty.dependentTestGroup "commands" Tasty.AllFinish [Tasty.testGroup "at once" [commandTests, terminalTests], environmentTests]
+
+commandTests :: Tasty.TestTree
+commandTests =
     Tasty.testGroup
         "commands"
         [ HUnit.testCase "command runs one program with the arguments it is given" do
@@ -70,9 +73,9 @@ tests =
             Set.fromList <$> IORef.readIORef seen >>= (@?= Set.fromList [Stdout "out\n", Stderr "err\n"])
         , HUnit.testCase "a command started in one thread doesn't hold up the output of another's" do
             _ <- capture (command "echo" ["warm up"])
-            let spawns = replicateM_ 20 (Async.async (stream (command "sleep" ["5"]) (\_ -> pure ())))
+            let spawns = replicateM_ 20 (Async.async (stream (command "sleep" ["20"]) (\_ -> pure ())))
             Async.withAsync spawns \_ -> replicateM_ 50 do
-                Timeout.timeout 2500000 (capture (command "echo" ["hi"])) >>= maybe (HUnit.assertFailure "a capture waited for another thread's command") (\result -> result.stdout @?= "hi\n")
+                Timeout.timeout 10000000 (capture (command "echo" ["hi"])) >>= maybe (HUnit.assertFailure "a capture waited for another thread's command") (\result -> result.stdout @?= "hi\n")
         , HUnit.testCase "a command that is stopped takes with it what runs in process groups of its own, as under timeout" $
             Temp.withSystemTempDirectory "replumb" \directory -> do
                 let started = directory </> "started"

@@ -105,7 +105,7 @@ callPackage ./bundle.nix { } {
   files = {
     "programs/merkavah" = "${app}/bin/merkavah";
     "programs/merkavah-window.bin" = "${app}/bin/merkavah-window";
-    "programs/replumb.bin" = lib.getExe' haskellPackages.replumb-daemon "replumb";
+    "programs/replumb.bin" = lib.getExe haskellPackages.replumb-daemon.programs.replumb;
     "programs/main.o" = main;
     "lib/locale-archive" = "${locales}/lib/locale/locale-archive";
     # what agents have beside the system's own programs, and replumb by its name

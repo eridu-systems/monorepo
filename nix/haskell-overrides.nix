@@ -44,6 +44,11 @@ let
       merkavah-mcp = ../merkavah/mcp;
       nisaba = ../nisaba;
       relayer = ../relayer;
+      replumb = ../replumb;
+      replumb-client = ../replumb/client;
+      replumb-daemon = ../replumb/daemon;
+      replumb-session = ../replumb/session;
+      replumb-wire = ../replumb/wire;
     };
 in
 ours true self
@@ -51,18 +56,6 @@ ours true self
   # The same for tests, whose changes rebuild less: no interface has the body of a function.
   unoptimised = lib.fix (unoptimised: ours false (self // unoptimised));
   hasStaticLibraries = true;
-  # A Haskell REPL, which sessions are. Two at once need more memory than a small builder has: only one with much has the feature.
-  replumb =
-    (haskellLib.addBuildTools (import ../replumb/nix/programs.nix pkgs) (own "replumb" ../replumb { }))
-    .overrideAttrs
-      { requiredSystemFeatures = [ "big-parallel" ]; };
-  # What its sessions tell the programs that show them.
-  replumb-wire = own "replumb-wire" ../replumb/wire { };
-  # Haskell sessions in a process of their own: what reaches one, which does without GHC, and the process, a dynamic executable as replumb-session is.
-  replumb-client = own "replumb-client" ../replumb/client { };
-  replumb-daemon = haskellLib.enableSharedExecutables (own "replumb-daemon" ../replumb/daemon { });
-  # The program that serves Haskell sessions to them. It is a dynamic executable: a static one makes the interpreter load a second copy of every library.
-  replumb-session = haskellLib.enableSharedExecutables (own "replumb-session" ../replumb/session { });
   # It fills more memory than a small builder gives all its builds: only one with much has the feature.
   hekhal =
     (haskellLib.addBuildTools (import ../hekhal/nix/programs.nix pkgs) (

@@ -1,19 +1,24 @@
 -- | Tests of what statements leave on the heap.
 module MemorySpec (tests) where
 
+import Control.Concurrent qualified as Concurrent
+import Control.Concurrent.STM qualified as STM
+import Control.Monad qualified as Monad
 import Data.Either qualified as Either
 import Data.Text qualified as Text
 import GHC.Stats qualified as Stats
+import Replumb.REPL.Failure qualified as REPLFailure
 import Support
 import System.Mem qualified as Mem
 import Test.Tasty qualified as Tasty
 import Test.Tasty.HUnit qualified as HUnit
 
--- | The heap that statements leave behind, measured alone after every other test, as live bytes are the process's (the suite runs with @-T@).
+-- | The heap that statements leave behind, measured one after another, as live bytes are the process's (the suite runs with @-T@).
 tests :: Tasty.TestTree
 tests =
-    Tasty.testGroup
+    Tasty.dependentTestGroup
         "statement heap"
+        Tasty.AllFinish
         [ HUnit.testCase "live bytes stay flat over 200 statements of each kind" $ withLoaded rc \Loaded{repl} -> do
             let statement kind number = do
                     outcome <- statementIn repl uninterrupted (kind.text number)
@@ -26,6 +31,18 @@ tests =
                     pure (kind.name, after - before)
             grown <- traverse growth kinds
             HUnit.assertBool (unlines [name <> ": " <> show (bytes `div` 1024) <> " KB" | (name, bytes) <- grown]) (all ((< bound) . snd) grown)
+        , HUnit.testCase "what an interrupted statement had made is given back" do
+            withLoaded rc \Loaded{repl} -> do
+                let live = Monad.replicateM_ 3 (Mem.performMajorGC >> Concurrent.threadDelay 100000) >> Stats.gcdetails_live_bytes . Stats.gc <$> Stats.getRTSStats
+                before <- live
+                -- as bytecode, as an object, and before there is a value
+                Monad.forM_ ["sum (reverse (enumFrom (1 :: Integer)))", "sum (reverse [1 :: Integer ..])", "print (sum (reverse (enumFrom (1 :: Integer))))"] \endless -> do
+                    interrupted <- (\elapsed -> STM.readTVar elapsed >>= STM.check) <$> STM.registerDelay 1500000
+                    statementIn repl interrupted endless >>= \case
+                        Left REPLFailure.Interrupted -> pure ()
+                        other -> HUnit.assertFailure ("not interrupted: " <> show other)
+                    after <- live
+                    HUnit.assertBool (show (endless, before, after)) (after < before + 50000000)
         ]
 
 data Kind = Kind {name :: String, succeeds :: Bool, text :: Int -> Text.Text}

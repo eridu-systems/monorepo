@@ -12,5 +12,10 @@ in
   checks.x86_64-linux = lib.mapAttrs' (
     name: package: lib.nameValuePair "${name}-spec" package.tested
   ) (lib.filterAttrs (_: package: package.tests != { }) of');
+  # Each runs in the full run of what is live.
+  slowChecks.x86_64-linux = lib.concatMapAttrs (
+    name: package:
+    lib.optionalAttrs (package.slow != [ ]) { "${name}-slow-spec" = package.testedSlowly; }
+  ) of';
   devShells.x86_64-linux.default = import ./shell.nix pkgs { packages = lib.attrValues of'; };
 }

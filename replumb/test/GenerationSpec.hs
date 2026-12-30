@@ -21,7 +21,7 @@ import System.Directory qualified as Directory
 import System.FilePath ((</>))
 import System.FilePath qualified as FilePath
 import System.IO.Temp qualified as Temp
-import System.Process (callProcess)
+import System.Process (callProcess, readProcess)
 import Test.Tasty qualified as Tasty
 import Test.Tasty.HUnit ((@?=))
 import Test.Tasty.HUnit qualified as HUnit
@@ -93,9 +93,8 @@ tests =
                         other -> HUnit.assertFailure ("not a refusal of " <> Text.unpack name <> ": " <> show other)
                 )
                 coercingModules
-        , HUnit.testCase "every public module of the cabal file is listed as Safe or coercing" do
-            cabal <- Text.IO.readFile "replumb.cabal"
-            let exposed = takeWhile (not . Text.null) (map Text.strip (drop 1 (dropWhile (/= "  exposed-modules:") (Text.lines cabal))))
+        , HUnit.testCase "every public module of the package is listed as Safe or coercing" do
+            exposed <- Text.words . Text.pack <$> readProcess GHC.Paths.ghc_pkg ["field", "replumb", "exposed-modules", "--simple-output"] ""
             List.sort (filter (not . Text.isPrefixOf "Replumb.Internal.") exposed) @?= List.sort (trustworthyModules <> coercingModules)
         , HUnit.testCase "a compile failure is told without the quoted source line and caret" do
             Temp.withSystemTempDirectory "replumb" \store -> do

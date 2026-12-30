@@ -486,10 +486,17 @@ let
                 }
             ) programs;
             tests = if tests == null then { } else testsOf library root tests;
-            # but for `tests.outside`, which need what a build doesn't have
+            # but for `tests.outside`, which need what a build doesn't have, and `tests.slow`: those are only built
             tested = pkgs.runCommand "${name}-tested" {
               allowSubstitutes = false;
-              runs = map run (lib.attrValues (removeAttrs library.tests (tests.outside or [ ])));
+              runs = lib.mapAttrsToList (
+                spec: if lib.elem spec (tests.outside or [ ] ++ tests.slow or [ ]) then lib.id else run
+              ) library.tests;
+            } "touch $out";
+            slow = tests.slow or [ ];
+            testedSlowly = pkgs.runCommand "${name}-tested-slowly" {
+              allowSubstitutes = false;
+              runs = map run (lib.attrVals (tests.slow or [ ]) library.tests);
             } "touch $out";
             inherit root;
             # of all that is in the directory

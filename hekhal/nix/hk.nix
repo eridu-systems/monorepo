@@ -48,7 +48,7 @@ let
     before = "export HEKHAL_SESSION=${session}\n" + before;
   };
   session = runCommand "replumb-session" { nativeBuildInputs = [ makeBinaryWrapper ]; } ''
-    makeWrapper ${sessionPackages.replumb-session}/bin/replumb-session $out \
+    makeWrapper ${sessionPackages.replumb-session.programs.replumb-session}/bin/replumb-session $out \
       --set NIX_GHC_LIBDIR ${libdir} \
       --set GHC_PACKAGE_PATH ${libdir}/package.conf.d \
       --unset VK_DRIVER_FILES

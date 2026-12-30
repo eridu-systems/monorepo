@@ -21,7 +21,7 @@ runCommand "replumb"
     meta.mainProgram = "replumb";
   }
   ''
-    makeWrapper ${lib.getExe' haskellPackages.replumb-daemon "replumb"} $out/bin/replumb \
+    makeWrapper ${lib.getExe haskellPackages.replumb-daemon.programs.replumb} $out/bin/replumb \
       --set REPLUMB_PROGRAM $out/bin/replumb \
       --set NIX_GHC_LIBDIR ${libdir} \
       --set GHC_PACKAGE_PATH ${libdir}/package.conf.d \

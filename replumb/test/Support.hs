@@ -22,20 +22,32 @@ module Support (
     rc,
     volumeModule,
     writeDevShellFlake,
+    failing,
+    plainDocOf,
+    bindGates,
+    collecting,
 ) where
 
+import Control.Concurrent.MVar qualified as MVar
 import Control.Concurrent.STM qualified as STM
+import Control.Monad qualified as Monad
+import Data.ByteString qualified as ByteString
 import Data.Functor ((<&>))
+import Data.IORef qualified as IORef
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as Text
+import Data.Text.Encoding qualified as Text.Encoding
 import Data.Text.IO qualified as Text.IO
 import GHC qualified
 import Replumb.Code (Code)
 import Replumb.Code qualified as Code
+import Replumb.Display (ToDisplay (..))
 import Replumb.Display qualified as Display
 import Replumb.Generation qualified as Generation
 import Replumb.Generation.Build qualified as Build
+import Replumb.Haskell (Name (..))
 import Replumb.Internal.REPL.Bridge qualified as Bridge
+import Replumb.Internal.Session qualified as Session
 import Replumb.REPL qualified as REPL
 import Replumb.REPL.Failure qualified as REPLFailure
 import Replumb.REPL.Statement qualified as Statement
@@ -188,3 +200,26 @@ writeDevShellFlake :: FilePath -> IO ()
 writeDevShellFlake flake = do
     Directory.createDirectory flake
     writeFile (flake </> "flake.nix") "{ inputs.nixpkgs.url = \"nixpkgs\"; outputs = { nixpkgs, ... }: let pkgs = nixpkgs.legacyPackages.x86_64-linux; in { devShells.x86_64-linux.default = pkgs.mkShell { packages = [ pkgs.hello ]; REPLUMB_GREETING = \"hi\"; }; }; }"
+
+-- | What the statement fails with.
+failing :: REPL.REPL IO -> Text.Text -> IO Text.Text
+failing repl statement = statementIn repl uninterrupted statement >>= either (pure . REPLFailure.render) (HUnit.assertFailure . ("ran: " <>) . show)
+
+-- | A name's documentation without colours.
+plainDocOf :: REPL.REPL IO -> Name -> IO Text.Text
+plainDocOf repl name = (REPL.introspection repl).docOf name >>= succeeded >>= fmap Display.plain . toDisplay
+
+-- | Variables of the session, each bound to an empty 'MVar'.
+bindGates :: REPL.REPL IO -> [Text.Text] -> IO [MVar.MVar ()]
+bindGates repl names = do
+    _ <- exec repl "import Control.Concurrent.MVar"
+    Monad.forM names \name -> do
+        gate <- MVar.newEmptyMVar
+        REPL.bind repl (Name Nothing name) gate >>= succeeded
+        pure gate
+
+-- | A sink, and what it was given.
+collecting :: IO (Session.Sink, IO [(REPL.Stream, ByteString.ByteString)])
+collecting = do
+    heard <- IORef.newIORef []
+    pure (Session.Sink{write = \stream bytes -> IORef.modifyIORef' heard (<> [(stream, bytes)]), value = \display -> IORef.modifyIORef' heard (<> [(REPL.Value, Text.Encoding.encodeUtf8 (Session.valueText display))]), colours = False, identity = 0}, IORef.readIORef heard)
