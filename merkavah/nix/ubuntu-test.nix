@@ -31,7 +31,11 @@ runCommand "merkavah-${lib.removeSuffix ".sh" (baseNameOf script)}"
       python3
       qemu_kvm
     ];
-    requiredSystemFeatures = [ "kvm" ];
+    # nixos-test has the build hook wait until there is memory for a VM (../../config/nixos/build-budget.nix)
+    requiredSystemFeatures = [
+      "kvm"
+      "nixos-test"
+    ];
     exportReferencesGraph = lib.concatLists (
       lib.imap0 (number: package: [
         "closure-${toString number}"
