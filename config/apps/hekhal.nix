@@ -15,6 +15,8 @@ let
   # library set would give the interpreter two of each.
   haskellPackages = merkavah.legacyPackages.${pkgs.stdenv.hostPlatform.system};
   sessionPackages = merkavah.lib.sessionPackages;
+  # theirs, as another nixpkgs has another C library
+  sqlite = sessionPackages.callPackage ({ pkgs }: pkgs.sqlite) { };
 
   # a hekhal program is a configuration: an executable that names the app it
   # runs, built against the libraries of the apps it can run. The server of
@@ -210,7 +212,7 @@ in
         ledger=''${XDG_STATE_HOME:-$HOME/.local/state}/hekhal/ledger.db
         before=$ledger-2026-12-28
         if [ -e "$ledger" ] && [ ! -e "$before" ]; then
-          { rm -f "$before-part" && (umask 077 && ${pkgs.sqlite}/bin/sqlite3 -cmd '.timeout 5000' "$ledger" ".backup '$before-part'") && mv "$before-part" "$before"; } || { echo "hk doesn't start, as it can't keep a copy of $ledger" >&2; exit 1; }
+          { rm -f "$before-part" && (umask 077 && ${sqlite}/bin/sqlite3 -cmd '.timeout 5000' "$ledger" ".backup '$before-part'") && mv "$before-part" "$before"; } || { echo "hk doesn't start, as it can't keep a copy of $ledger" >&2; exit 1; }
         fi
       '';
       fonts =
