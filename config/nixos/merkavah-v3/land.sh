@@ -42,17 +42,17 @@ if grep -qv '\.md$' <<< "$changed"; then
   systems=(nixosConfigurations.{ur,eridu}.config.system.build.toplevel)
   echo "building ${systems[*]} $checks"
   build-turn
-  evaluate() { nix path-info --no-eval-cache --quiet --derivation "${@/#/.#}"; }
-  # at once, each in a process of its own
+  evaluate() { nix path-info --quiet --derivation "$@"; }
+  # At once, each in a process of its own. Only with its cache does Nix evaluate the flake once for all the checks, and one process alone can write that.
   derivations=$(
     evaluations=()
     for system in "${systems[@]}"; do
-      evaluate "$system" &
+      evaluate --no-eval-cache ".#$system" &
       evaluations+=($!)
     done
     if [ -n "$checks" ]; then
       mapfile -t checks <<< "$checks"
-      evaluate "${checks[@]/#/checks.x86_64-linux.}" &
+      evaluate "${checks[@]/#/.#checks.x86_64-linux.}" &
       evaluations+=($!)
     fi
     for evaluation in "${evaluations[@]}"; do wait "$evaluation" || exit 1; done
