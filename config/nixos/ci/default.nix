@@ -58,7 +58,7 @@ let
         local name dir
         name=$(basename "$repo" .git) dir=$www/$name
         # eridu.foo until every builder runs a ci-check that takes eridu.systems
-        local flake="git+https://git.eridu.foo/$name?ref=$ref&rev=$sha"
+        local flake="git+https://private.git.eridu.systems/$name?ref=$ref&rev=$sha"
         mkdir -p "$dir"
         echo "$(date +%s) running $level $name $sha $ref" >"$www/.run"
         local start=$SECONDS
@@ -71,7 +71,7 @@ let
         local failed=
         [ "$code" -eq 0 ] || failed=$(ci-failed-checks "$dir/$sha.log")
         git -C "$repo" notes --ref=ci add -f \
-          -m "nix flake check ($level): $result''${failed:+, failed: $failed} (https://git.eridu.systems/ci/$name/$sha.log)" "$sha" || true
+          -m "nix flake check ($level): $result''${failed:+, failed: $failed} (https://private.git.eridu.systems/ci/$name/$sha.log)" "$sha" || true
         echo "$result $(date +%s) $((SECONDS - start)) $ref $level" >"$dir/$sha.status"
       }
 

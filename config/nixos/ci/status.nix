@@ -13,7 +13,7 @@ writeShellApplication {
     gawk
   ];
   text = ''
-    url=https://git.eridu.systems/ci
+    url=https://private.git.eridu.systems/ci
     index=$(curl --silent --show-error --fail --max-time 30 "$url/index.txt")
     show() {
       while read -r finished result level seconds name sha ref failed; do

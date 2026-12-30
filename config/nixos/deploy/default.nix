@@ -77,7 +77,7 @@ in
   options.eridu.deploy = {
     repository = lib.mkOption {
       type = lib.types.str;
-      default = "https://git.eridu.systems/eridu";
+      default = "https://private.git.eridu.systems/eridu";
       description = "The URL of the repository that machines are deployed from, which the builder fetches too.";
     };
     healthy = lib.mkOption {

@@ -126,8 +126,8 @@
         let
           config = configWith (
             builtins.fetchGit {
-              url = "https://git.eridu.systems/private";
-              rev = "0f7a56ede1acee061cb284fc6a35f3c5e6e20075";
+              url = "https://private.git.eridu.systems/private";
+              rev = "017e28bb63ef6387c9b3160003f391553d5614e6";
             }
           );
         in

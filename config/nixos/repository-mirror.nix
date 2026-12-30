@@ -30,7 +30,7 @@ in
     };
     script = ''
       [ -d ${repository} ] || git init --quiet --bare --initial-branch=main ${repository}
-      git -C ${repository} fetch --quiet https://git.eridu.systems/eridu +refs/heads/main:refs/heads/main
+      git -C ${repository} fetch --quiet https://private.git.eridu.systems/eridu +refs/heads/main:refs/heads/main
     '';
   };
 }

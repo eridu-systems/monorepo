@@ -10,7 +10,7 @@
   # `nix run eridu#relayer`, `nix run eridu#config.imv`
   nix.registry.eridu.to = {
     type = "git";
-    url = "https://git.eridu.systems/eridu";
+    url = "https://private.git.eridu.systems/eridu";
     shallow = true;
   };
 }

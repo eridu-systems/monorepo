@@ -40,7 +40,7 @@ environment =
         , apart = 10 * 60
         }
   where
-    ciURL = "https://git.eridu.systems/ci"
+    ciURL = "https://private.git.eridu.systems/ci"
 
 unit, followUnit :: Text -> String
 unit commit = "eridu-deploy@" <> Text.unpack commit <> ".service"
