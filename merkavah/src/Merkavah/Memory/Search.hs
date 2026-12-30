@@ -39,7 +39,7 @@ data Hit = Hit {name, header, excerpt, text :: Text}
 data Around = Around {before :: [Hit], event :: Hit, after :: [Hit], namesakes :: [Hit]}
     deriving (Eq, Show, Generic, Serialise)
 
--- | The ten that fit best. All the words have to be there; @"a phrase"@, @tari*@ and @OR@ work, and all else is text: @rye-tariff@ is a word. What an event's first line says counts too, such as its name, its day and who said it: @Memory.search me "by=enki tariff 2026-12"@.
+-- | Finds what was said and done before, as it was: the ten that fit best. A fold keeps what was settled and loses the talk about it, so search before you design, explain or ask what may have been talked about. All the words have to be there; @"a phrase"@, @tari*@ and @OR@ work, and all else is text: @rye-tariff@ is a word. What an event's first line says counts too, such as its name, its day and who said it: @Memory.search me "by=enki tariff 2026-12"@.
 search :: Me -> Text -> IO [Hit]
 search me query = asMe me \ledger branch -> concat <$> withIndex ledger branch (found query ("CASE WHEN " <> working <> " THEN words.rank * 0.85 ELSE words.rank END"))
 

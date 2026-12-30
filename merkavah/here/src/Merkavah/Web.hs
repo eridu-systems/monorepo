@@ -41,7 +41,7 @@ instance ToDisplay Page where
             0 -> ""
             count -> "\n… " <> Text.pack (show count) <> " characters more: `more it`"
 
--- | The pages that the web has for the query, best first. Search for the data (surveys, primary sources), not for the answer that you expect: a query that has a guess in it finds pages that agree with it.
+-- | The pages that the web has for the query, best first. What you remember of the world is old, so look up what may have changed. Search for the data (surveys, primary sources), not for the answer that you expect: a query that has a guess in it finds pages that agree with it.
 search :: Text -> IO [Hit]
 search query = do
     place <- variable "MERKAVAH_SEARXNG" >>= maybe (ioError (userError "there is no web search here: $MERKAVAH_SEARXNG, the URL of a SearXNG, isn't set")) pure
