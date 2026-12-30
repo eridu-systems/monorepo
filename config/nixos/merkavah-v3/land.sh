@@ -39,13 +39,25 @@ if grep -qv '\.md$' <<< "$changed"; then
     in
     toString (builtins.concatMap checksOf (split "\n" (builtins.getEnv "CHANGED")))
   ' | tr ' ' '\n' | sort -u)
-  attributes=(nixosConfigurations.{ur,eridu}.config.system.build.toplevel)
-  for check in $checks; do attributes+=("checks.x86_64-linux.$check"); done
-  echo "building ${attributes[*]}"
+  systems=(nixosConfigurations.{ur,eridu}.config.system.build.toplevel)
+  echo "building ${systems[*]} $checks"
   build-turn
-  mapfile -t derivations < <(nix path-info --quiet --derivation "${attributes[@]/#/.#}")
-  [ ${#derivations[@]} != 0 ] || refused "it doesn't evaluate"
-  printf '%s^*\n' "${derivations[@]}" | nix build --quiet --keep-going --no-link --stdin || refused "it doesn't build"
+  evaluate() { nix path-info --no-eval-cache --quiet --derivation "${@/#/.#}"; }
+  # at once, each in a process of its own
+  derivations=$(
+    evaluations=()
+    for system in "${systems[@]}"; do
+      evaluate "$system" &
+      evaluations+=($!)
+    done
+    if [ -n "$checks" ]; then
+      mapfile -t checks <<< "$checks"
+      evaluate "${checks[@]/#/checks.x86_64-linux.}" &
+      evaluations+=($!)
+    fi
+    for evaluation in "${evaluations[@]}"; do wait "$evaluation" || exit 1; done
+  ) || refused "it doesn't evaluate"
+  sed 's/$/^*/' <<< "$derivations" | nix build --quiet --keep-going --no-link --stdin || refused "it doesn't build"
 fi
 for _ in 1 2 3 4 5; do
   if git push --quiet origin HEAD:refs/heads/main; then
