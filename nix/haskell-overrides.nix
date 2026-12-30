@@ -33,6 +33,7 @@ let
       haskcord = ../haskcord;
       kushim = ../kushim;
       nisaba = ../nisaba;
+      relayer = ../relayer;
     };
 in
 ours true self

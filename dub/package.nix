@@ -14,6 +14,7 @@ _: {
     "serialise"
     "text"
   ];
+  tests.options = [ "-with-rtsopts=-N8" ];
   tests.depends = [
     "QuickCheck"
     "tasty"

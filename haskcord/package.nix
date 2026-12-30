@@ -27,6 +27,7 @@ _: {
     "AllowAmbiguousTypes"
     "DeriveAnyClass"
   ];
+  tests.options = [ "-with-rtsopts=-N8" ];
   tests.depends = [
     "tasty"
     "tasty-hunit"

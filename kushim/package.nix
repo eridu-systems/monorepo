@@ -35,6 +35,7 @@ _: {
       "-with-rtsopts=-N2 -I0"
     ];
   };
+  tests.options = [ "-with-rtsopts=-N8" ];
   tests.depends = [
     "QuickCheck"
     "filepath"

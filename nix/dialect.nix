@@ -14,7 +14,6 @@
     "OverloadedStrings"
     "QuasiQuotes"
     "RecordWildCards"
-    "TemplateHaskell"
   ];
   ghcOptions = [
     "-Wall"

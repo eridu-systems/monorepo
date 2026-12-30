@@ -49,7 +49,11 @@ let
     libraries:
     pkgs.runCommand "packages" { nativeBuildInputs = [ ghc ]; } ''
       mkdir $out
-      for package in ${toString (lib.closePropagation libraries)}; do
+      for package in ${
+        toString (
+          lib.filter (package: package.isHaskellLibrary or false) (lib.closePropagation libraries)
+        )
+      }; do
         [ ! -d $package/${packageDirectory} ] || cp -f $package/${packageDirectory}/*.conf $out
       done
       ghc-pkg --package-db=$out recache
@@ -238,6 +242,9 @@ let
         };
     };
 
+  # Leaves only the paths of the libraries that they load in the linked files, and not those of the objects.
+  slim = files: "strip -S ${files}; patchelf --shrink-rpath ${files}";
+
   # A program, linked from the module Main and what it needs. One that interprets is dynamic, as it would load a second copy of every library otherwise.
   link =
     extended@{ library, modules, ... }:
@@ -268,6 +275,7 @@ let
           else
             "${objectsOf "" needed} ${library.objectsOfC}"
         }
+        ${slim "$out/bin/${name}"}
       '';
 
   # Scripts that run the tests, whose arguments are tasty's, by name: one for each module *Spec with its `tests`, which `suite` of a module Suite runs if there is one, or one for a Main.
@@ -276,7 +284,11 @@ let
     {
       depends ? [ ],
       plugins ? [ ],
-      options ? [ "-with-rtsopts=-N8" ],
+      options ? [ ],
+      # other directories with modules that they import
+      beside ? [ ],
+      # what they read, beside the files in test
+      files ? [ ],
       # programs on the PATH
       path ? [ ],
       environment ? { },
@@ -289,13 +301,16 @@ let
       ...
     }:
     let
+      ours = sourcesIn (root + "/test");
       extended = extend library {
-        sources = sourcesIn (root + "/test");
+        sources = removeAttrs (lib.mergeAttrsList (map sourcesIn beside)) [ "Main" ] // ours;
         inherit depends plugins;
       };
-      files = lib.fileset.toSource {
+      read = lib.fileset.toSource {
         inherit root;
-        fileset = lib.fileset.fileFilter (file: !file.hasExt "hs") (root + "/test");
+        fileset = lib.fileset.unions (
+          [ (lib.fileset.fileFilter (file: !file.hasExt "hs") (root + "/test")) ] ++ files
+        );
       };
       script =
         name: tested:
@@ -317,7 +332,7 @@ let
           # In memory, as the ledgers of tests wait for the disk otherwise.
           export TMPDIR=$(mktemp --directory --tmpdir=/dev/shm)
           trap 'chmod -R u+w "$TMPDIR"; rm -rf "$TMPDIR"' EXIT
-          cp -r ${files} "$TMPDIR/source"
+          cp -r ${read} "$TMPDIR/source"
           chmod -R u+w "$TMPDIR/source"
           cd "$TMPDIR/source"
           mkdir "$TMPDIR"/{home,cache,data}
@@ -333,7 +348,7 @@ let
             }:
           ''}${linked}/bin/${name} --color=never "$@"
         '';
-      specs = lib.filter (lib.hasSuffix "Spec") (lib.attrNames extended.modules);
+      specs = lib.filter (lib.hasSuffix "Spec") (lib.attrNames ours);
     in
     if extended.modules ? Main then
       { "${library.pname}-spec" = script "${library.pname}-spec" extended; }
@@ -456,6 +471,7 @@ let
         done
         ${lib.optionalString static "ar qcs $library/libHS${unit}.a ${objectsOf "" all} ${objectsOfC}"}
         ghc -shared -dynamic -this-unit-id ${unit} ${linkedWith described} ${objectsOf "dyn_" all} ${objectsOfC} -o $library/libHS${unit}-ghc${ghc.version}.so
+        ${slim "$library/*.so"}
         needed=()
         for package in ${toString depends'}; do
           needed+=($(ghc-pkg --global --package-db=${described.database} field $package id --simple-output))

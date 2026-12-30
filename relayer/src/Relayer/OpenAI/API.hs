@@ -19,17 +19,14 @@ import Data.Aeson.KeyMap qualified as Aeson.KeyMap
 import Data.Aeson.Types qualified as Aeson.Types
 import Data.Bifunctor qualified as Bifunctor
 import Data.ByteString qualified as ByteString
-import Data.ByteString.Char8 qualified as ByteString.Char8
 import Data.ByteString.Lazy qualified as ByteString.Lazy
 import Data.Maybe qualified as Maybe
 import Data.Scientific (Scientific)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
-import Data.Version qualified as Version
 import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Types qualified as HTTP
-import Paths_relayer qualified
 import Relayer.Messages.Event qualified as Event
 import Relayer.SSE qualified as SSE
 import Relayer.Session qualified as Session
@@ -42,7 +39,7 @@ send manager name request answered =
         Left (HTTP.HttpExceptionRequest _ why) -> pure (Left (Session.Broken (name <> " can't be reached: " <> Text.pack (show why))))
         Left (HTTP.InvalidUrlException _ why) -> pure (Left (Session.Broken (Text.pack why)))
   where
-    userAgent = "relayer/" <> ByteString.Char8.pack (Version.showVersion Paths_relayer.version)
+    userAgent = "relayer/0.1.0.0"
     received response
         | HTTP.statusIsSuccessful response.responseStatus = answered response
         | otherwise = do
