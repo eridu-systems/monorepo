@@ -34,6 +34,7 @@ tests =
     Tasty.testGroup
         "OpenAI's APIs"
         [ HUnit.testCase "a program of any API is answered by an account of any, whole and streamed" anyOverAny
+        , HUnit.testCase "a program of OpenAI's APIs is answered by the subscriptions" subscribed
         , HUnit.testCase "a picture, a call and its result reach an account of any API" translated
         , HUnit.testCase "a request reaches an API that speaks its dialect as it came, and the usage that is asked for besides is kept from the program" asItCame
         , HUnit.testCase "an account is asked only for the models that its API lists, and the list has them all" listed
@@ -167,6 +168,13 @@ anyOverAny = do
             _ -> do
                 mconcat [text | event <- events, choice <- items (event ! "choices"), Aeson.String text <- [choice ! "delta" ! "content"]] @?= "ok"
                 [reason | event <- events, choice <- items (event ! "choices"), let { reason = choice ! "finish_reason" }, reason /= Aeson.Null] @?= ["stop"]
+
+subscribed :: IO ()
+subscribed = withFixture id \fixture -> Monad.forM_ ["claude-test", "gemini-test"] \model -> do
+    (chatStatus, completion) <- json fixture "chat/completions" (Just (chat model [user "echo hi"] []))
+    (model, chatStatus, [choice ! "message" ! "content" | choice <- items (completion ! "choices")]) @?= (model, 200, ["hi"])
+    (_, stream) <- request fixture "responses" (Just (responses model [user "echo ho"] ["stream" .= True]))
+    mconcat [text | event <- eventsOf stream, event ! "type" == "response.output_text.delta", Aeson.String text <- [event ! "delta"]] @?= "ho"
 
 translated :: IO ()
 translated = do
