@@ -282,7 +282,7 @@ in
     # with what its screen is made of
     merkavah-windows = pkgs.writeShellScriptBin "merkavah-windows" ''
       export MERKAVAH_SCREEN_TOOLS=${screenTools}
-      exec ${pkgs.haskell.lib.justStaticExecutables packages.merkavah}/bin/merkavah-windows "$@"
+      exec ${sessionPackages.merkavah}/bin/merkavah-windows "$@"
     '';
     # Tries an agent with a real model, as a user who may read relayer's key.
     merkavah-live = self.lib.agent {
@@ -317,10 +317,7 @@ in
     agent = pkgs.callPackage ./nix/agent-test.nix { inherit (self.lib) agent; };
     mcp = pkgs.callPackage ./nix/mcp-test.nix { inherit (self.lib) agent; };
     become = pkgs.callPackage ./nix/become-test.nix { inherit (self.lib) agent; };
-    rewind = pkgs.callPackage ./nix/rewind-test.nix {
-      haskellPackages = packages;
-      inherit sessionPackages;
-    };
+    rewind = pkgs.callPackage ./nix/rewind-test.nix { haskellPackages = sessionPackages; };
   }
   // treeChecks;
   devShells.x86_64-linux.default = devShell;
