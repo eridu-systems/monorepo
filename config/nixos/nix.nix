@@ -3,7 +3,10 @@
   nix.settings.experimental-features = [
     "nix-command"
     "flakes"
+    # our Haskell is built a module at a time, and stops where one comes out the same (nix/modules)
+    "ca-derivations"
   ];
+  nix.settings.extra-system-features = [ "ca-derivations" ];
   nix.settings.http-connections = 64;
   nix.settings.max-substitution-jobs = 32;
 

@@ -5,6 +5,7 @@
     maxJobs = 8;
     speedFactor = 25;
     supportedFeatures = [
+      "ca-derivations"
       "kvm"
       "big-parallel"
       "nixos-test"
