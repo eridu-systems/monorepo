@@ -1,4 +1,4 @@
-# Secrets that agents have only fakes of: a proxy on the loopback puts a real one in the place of its fake, on the way to the site that it belongs to (./proxy.py). `sudo secret add NAME --site HOST --place 'header Authorization' --for AGENT` gives an agent one.
+# Secrets that agents have only fakes of: a proxy on the loopback puts a real one in the place of its fake, on the way to the site that it belongs to (./src/Relay.hs). `sudo secret add NAME --site HOST --place 'header Authorization' --for AGENT` gives an agent one.
 # What is real is in /data/secrets, the proxy's alone, with the key of the authority that the agents' programs and browsers trust, and nothing else on the machine does.
 {
   config,
@@ -11,11 +11,7 @@ let
   state = "/data/secrets";
   runtime = "/run/secrets-proxy";
   certificates = "${runtime}/certificates.pem";
-  python = pkgs.python3.withPackages (_: [ (pkgs.python3Packages.toPythonModule pkgs.mitmproxy) ]);
-  source = lib.fileset.toSource {
-    root = ./.;
-    fileset = lib.fileset.fileFilter (file: file.hasExt "py") ./.;
-  };
+  proxy = pkgs.callPackage ./package.nix { };
   # A browser has no network but the sockets it is given. The proxy knows its user by whose process this is.
   wayOf = name: "secrets-browser-${name}";
   wayIn = name: "/run/secrets-browser/${name}/proxy.sock";
@@ -71,10 +67,12 @@ in
     };
     users.groups.secrets = { };
     # a subvolume, which the snapshots of what is around it leave out (../backup.nix)
-    systemd.tmpfiles.rules = [ "v ${state} 0700 secrets secrets -" ];
-    environment.systemPackages = [
-      (pkgs.writeShellScriptBin "secret" ''exec ${pkgs.python3}/bin/python3 ${source}/secret.py "$@"'')
+    systemd.tmpfiles.rules = [
+      "v ${state} 0700 secrets secrets -"
+      # the authority of a machine that had mitmproxy here, which running programs trust already
+      "C ${state}/authority.pem 0600 secrets secrets - ${state}/authority/mitmproxy-ca.pem"
     ];
+    environment.systemPackages = [ proxy ];
     services.computer = lib.genAttrs cfg.users (name: {
       egress = wayIn name;
       authority = "${runtime}/authority.pem";
@@ -97,10 +95,9 @@ in
         wants = [ "squid.service" ];
         after = [ "squid.service" ];
         unitConfig.RequiresMountsFor = state;
-        environment.PYTHONDONTWRITEBYTECODE = "1";
         serviceConfig = {
           Type = "notify";
-          ExecStart = "${python}/bin/python3 ${source}/proxy.py ${toString cfg.port} 127.0.0.1:${toString config.services.squid.proxyPort} ${state} ${runtime} /etc/ssl/certs/ca-certificates.crt";
+          ExecStart = "${lib.getExe' proxy "secret"} serve ${toString cfg.port} ${toString config.services.squid.proxyPort} ${state} ${runtime} /etc/ssl/certs/ca-certificates.crt";
           Restart = "always";
           User = "secrets";
           UMask = "0077";

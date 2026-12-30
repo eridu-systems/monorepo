@@ -2,6 +2,7 @@
 usage: secrets-raw-site.py CERTIFICATE KEY"""
 
 import asyncio
+import gzip
 import ssl
 import sys
 
@@ -20,6 +21,11 @@ async def answer(reader, writer):
             "/gzip": b"HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\ncontent-length: 60\r\n\r\n" + value.ljust(60),
             "/upgrade": b"HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\nupgrade: other\r\n\r\n" + value + b"\r\n",
             "/chunk": b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n" + value + b"\r\n",
+            "/encodings": b"HTTP/1.1 200 OK\r\ncontent-encoding: identity\r\ncontent-encoding: gzip\r\n\r\n" + gzip.compress(value),
+            "/transfer": b"HTTP/1.1 200 OK\r\ntransfer-encoding: gzip, chunked\r\n\r\n%x\r\n%s\r\n0\r\n\r\n" % (len(gzip.compress(value)), gzip.compress(value)),
+            "/part": b"HTTP/1.1 206 Partial Content\r\ncontent-range: bytes 0-11/40\r\ncontent-length: 12\r\n\r\n" + value[:12],
+            "/processing": b"HTTP/1.1 102 Processing\r\nlink: " + value + b"\r\n\r\n",
+            "/redirect": b"HTTP/1.1 302 Found\r\nlocation: https://other.test/" + value + b"\r\ncontent-length: 0\r\n\r\n",
             "/after": b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok" + value + b"\r\n",
         }[path]
     )

@@ -1,4 +1,4 @@
-# VM test of nixos/secrets: two agents, sites that say back what they are sent (./secrets-site.py), and made-up secrets.
+# VM test of nixos/secrets: two agents, sites that say back what they are sent (./secrets-site.py), and made-up secrets. What needs no network is in ../nixos/secrets/test.
 {
   pkgs,
   merkavah,
@@ -22,6 +22,13 @@ let
     packages.cbor2
     packages.requests
   ]);
+  httpClient = pkgs.writers.writeHaskellBin "http-client" {
+    libraries = [
+      pkgs.haskellPackages.bytestring
+      pkgs.haskellPackages.http-client
+      pkgs.haskellPackages.http-client-tls
+    ];
+  } ./secrets-http-client.hs;
 in
 pkgs.testers.runNixOSTest {
   name = "secrets";
@@ -37,6 +44,7 @@ pkgs.testers.runNixOSTest {
       virtualisation.memorySize = 3072;
       documentation.enable = false; # Python's own fails to build
       environment.systemPackages = [
+        httpClient
         python
         pkgs.gh
         pkgs.git
@@ -120,8 +128,5 @@ pkgs.testers.runNixOSTest {
         script = "for address in 203.0.113.1 203.0.113.2 203.0.113.3 192.168.1.1 10.99.0.1; do ip address add $address/32 dev lo; done";
       };
     };
-  testScript = ''
-    machine.succeed("PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=${../nixos/secrets} ${python}/bin/python3 ${./secrets-disguise.py}")
-  ''
-  + builtins.readFile ./secrets.py;
+  testScript = builtins.readFile ./secrets.py;
 }

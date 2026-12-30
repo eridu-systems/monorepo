@@ -47,7 +47,7 @@ with subtest("an agent finds fakes of the same shape, without a restart, and ano
     assert len(password) == len(PASSWORD) and password != PASSWORD
     assert fakes("ninshubur") == {}
 
-with subtest("1: the header becomes real, by curl, git, gh and Python"):
+with subtest("1: the header becomes real, by curl, git, gh, Python and http-client"):
     for version in ["2", "1.1"]:
         said = succeed("enki", f"curl -sS -i --http{version} {bearer} https://site.test/echo")
         assert "HTTP/1.1 200 OK" in said and f"Bearer {fake}" in said, said
@@ -60,6 +60,9 @@ with subtest("1: the header becomes real, by curl, git, gh and Python"):
     for program in ["import urllib.request as u; u.urlopen(u.Request(U, headers=H))", "import requests; requests.get(U, headers=H).raise_for_status()"]:
         succeed("enki", f"""python3 -c 'U = "https://site.test/python"; H = {{"Authorization": "Bearer {fake}"}}; {program}'""")
         assert received()[-1]["headers"]["Authorization"] == f"Bearer {REAL}"
+    # the second on the first's connection, if that stays open
+    assert succeed("enki", f"http-client https://site.test/http-client {fake}").count(f"Bearer {fake}") == 2
+    assert [request["headers"]["Authorization"] for request in received()] == [f"Bearer {REAL}"] * 2
 
 with subtest("1: everywhere else the fake stays the fake"):
     succeed("enki", f"curl -sS https://site.test/gists?{fake} -H 'X-Other: {fake}' -d '{{\"public\": \"{fake}\"}}'")
@@ -117,6 +120,16 @@ with subtest("3: nor is it in what isn't quite HTTP, or in an error"):
         status, said = run("enki", f"curl -sS -i -m 10 --http1.1 -H 'Authorization: Bearer {fakes('enki')['RAW_TOKEN']}' https://raw.test/{path} | cat -v")
         print(path, status, said)
         assert "Rea1" not in said, (path, said)
+    # what can't be read, or is a part of something, has no answer
+    raw = fakes("enki")["RAW_TOKEN"]
+    for path in ["encodings", "transfer", "part", "processing"]:
+        status, said = run("enki", f"curl -sS -i -m 10 -H 'Authorization: Bearer {raw}' -H 'Range: bytes=0-11' https://raw.test/{path}")
+        assert status != 0 and said.count("HTTP/1.1") == 1, (path, said)
+    machine.succeed("rm -f /tmp/received")
+    assert f"location: https://other.test/{raw}" in succeed("enki", f"curl -sS -i -H 'Authorization: Bearer {raw}' https://raw.test/redirect").lower().replace(raw.lower(), raw)
+    machine.succeed("! test -e /tmp/received")
+    succeed("enki", f"curl -sS --location-trusted -H 'Authorization: Bearer {raw}' https://raw.test/redirect")
+    assert [(request["path"], request["headers"]["Authorization"]) for request in received()] == [(f"/{raw}", f"Bearer {raw}")]
     machine.succeed("secret remove RAW_TOKEN")
 
 with subtest("3, 7: events come as they are sent"):
