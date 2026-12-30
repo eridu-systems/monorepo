@@ -58,7 +58,7 @@ in
 runCommand "hekhal-fonts" { } (
   "mkdir $out\n"
   + lib.concatStrings (
-    lib.mapAttrsToList (name: file: "test -f ${file}\nln -s ${file} $out/${name}\n") (
+    lib.mapAttrsToList (name: file: "cp ${file} $out/${name}\n") (
       named "Prose" prose
       // named "Code" code
       // {
