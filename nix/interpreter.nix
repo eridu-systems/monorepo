@@ -45,6 +45,12 @@ pkgs.haskellPackages.override (previous: {
           sed -i 's|"cc"|"${linker}/bin/cc"|g' $out/lib/${ghc.haskellCompilerName}/lib/settings
         '';
       };
+      # Its example alone needs string-interpolate, and with it a parser of Haskell.
+      fsnotify = pkgs.haskell.lib.overrideCabal super.fsnotify {
+        postPatch = "sed -i '/^executable/,$d' fsnotify.cabal";
+        isExecutable = false;
+        executableHaskellDepends = [ ];
+      };
       # Its C finds zlib's headers by the description of the package zlib otherwise.
       streaming-commons = pkgs.haskell.lib.addExtraLibrary super.streaming-commons pkgs.zlib;
       mkDerivation =
