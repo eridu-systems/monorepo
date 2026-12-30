@@ -3,10 +3,10 @@
 -- Meant to be imported qualified, as @Replumb@.
 module Merkavah.Replumb (tool, sourceOf) where
 
-import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO)
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (Async, async, cancel, race, waitCatch)
 import Control.Concurrent.MVar (modifyMVar, modifyMVar_, newEmptyMVar, newMVar, putMVar, readMVar, takeMVar)
+import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO)
 import Control.Exception (IOException, SomeException, finally, fromException, onException, throwIO, tryJust)
 import Control.Monad (forever, guard, unless, void, when, zipWithM, (<=<))
 import Data.Aeson ((.:), (.=))
@@ -220,16 +220,18 @@ withSession header ledger branch@Mark{name = branchName} action = do
         started ref text = do
             stay <- stayAt ref
             let start = sit stay >>= \session -> session.start (calledBy ref) Code{text, bindings = []} >>= settledAt stay (calledBy ref)
-            if stay.machine == here then start else do
-                reached <- cutOr (sit stay)
-                case reached of
-                    Left why -> do
-                        at' <- now
-                        now' <- present
-                        when (now' == stay) (void (Kushim.transact ledger (moved at' here branch)))
-                        pure (failing (stay.machine <> " can't be reached, so nothing ran, and your next call runs on " <> here <> " again: " <> why))
-                    Right _ ->
-                        cutOr start >>= either (\why -> rise stay >> found stay ref >>= maybe (pure (failing ("The connection to " <> stay.machine <> " was cut while this ran. It may have done some or all of its work. " <> why))) pure) pure
+            if stay.machine == here
+                then start
+                else do
+                    reached <- cutOr (sit stay)
+                    case reached of
+                        Left why -> do
+                            at' <- now
+                            now' <- present
+                            when (now' == stay) (void (Kushim.transact ledger (moved at' here branch)))
+                            pure (failing (stay.machine <> " can't be reached, so nothing ran, and your next call runs on " <> here <> " again: " <> why))
+                        Right _ ->
+                            cutOr start >>= either (\why -> rise stay >> found stay ref >>= maybe (pure (failing ("The connection to " <> stay.machine <> " was cut while this ran. It may have done some or all of its work. " <> why))) pure) pure
         found stay ref
             | stay.machine == here = sit stay >>= \session -> session.find (calledBy ref) >>= maybe (elsewhere stay (calledBy ref) (filter (/= socket) sockets)) (fmap Just . settledAt stay (calledBy ref))
             | otherwise = either (const Nothing) id <$> cutOr (sit stay >>= \session -> session.find (calledBy ref) >>= traverse (settledAt stay (calledBy ref)))
