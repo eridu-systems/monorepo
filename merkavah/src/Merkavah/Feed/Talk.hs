@@ -125,7 +125,6 @@ hear talk = \case
             goesOn before = NonEmpty.length before.messages < longest && instant message.at < quietFrom before
          in now{conversations = Map.insert key conversation answering, begunBy = Map.insert message.name key now.begunBy, latest = Map.insert message.place key now.latest}
 
-
 -- | The conversations that were over by the time, newest first, and those that were over between it and the second time.
 heard :: UTCTime -> UTCTime -> Talk -> ([Conversation], [Conversation])
 heard before now talk = partition ((<= before) . quietFrom) (filter ((<= now) . quietFrom) (sortOn (Down . quietFrom) (Map.elems talk.conversations)))
