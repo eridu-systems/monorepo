@@ -7,13 +7,13 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.Foldable (for_)
-import Data.Traversable (for)
 import Data.IORef
 import Data.List (isInfixOf)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
+import Data.Traversable (for)
 import Leaks
 import Merkavah.Inference (Message (..), Request (..), inWords)
 import Publish
