@@ -68,7 +68,7 @@ tests =
         , says "a data constructor not in scope" "Foo 1" "1:1-3  constructor Foo is not in scope"
         , says "a type not in scope" "(3 :: Foo)" "1:7-9  type Foo is not in scope"
         , says "a parse error points at a place, not a range" "let x = (1 +" "1:13  parse error (indentation or brackets?)"
-        , says "an error that has no form of its own is GHC's sentence" "import Nope" "1:1  Could not find module `Nope'."
+        , says "an error that has no form of its own is GHC's sentence" "import Nope" "1:1  Could not find module `Nope'. It is not a module in the current program, or in any known package."
         , HUnit.testCase "an item of a block that fails is quoted from the item" do
             rendered <- saying "let a = 1 :: Int\nlength True"
             HUnit.assertBool (Text.unpack rendered) ("2:1-6  length works on Text, String or a Foldable, not Bool" `Text.isInfixOf` rendered)

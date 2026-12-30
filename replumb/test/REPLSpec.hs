@@ -313,6 +313,11 @@ tests =
                             |]
                 REPL.withOutput repl sink (statementIn repl uninterrupted block) >>= succeeded >>= (@?= Statement.ExecResult{bound = ["x", "it", "it", "double", "it", "it"], shown = Just (Display.Plain "done")})
                 heard >>= (@?= [(REPL.Value, "4\n"), (REPL.Value, "6\n")])
+        , HUnit.testCase "a function of the Prelude's that an import has too is the session's own, and the import's when qualified" do
+            withLoaded rc \Loaded{repl} -> do
+                _ <- exec repl "import System.IO\nimport Data.List\nimport Data.Foldable (length)\nimport Data.Text qualified as T"
+                showing repl "appendFile \"/dev/null\" (T.pack \"a\")\nlength (T.pack \"goat\")" >>= (@?= Just "4")
+                showing repl "(Data.List.length [1, 2], sort [2, 1])" >>= (@?= Just "2\n1\n2")
         , HUnit.testCase "what a block emits and the values it shows come in the order of the statements" do
             withLoaded (["import Replumb", "import Replumb.Internal.Session qualified as Session"] <> rc) \Loaded{repl} -> do
                 (sink, heard) <- collecting
