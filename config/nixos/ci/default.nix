@@ -57,7 +57,6 @@ let
         local repo=$1 ref=$2 sha=$3 level=$4
         local name dir
         name=$(basename "$repo" .git) dir=$www/$name
-        # eridu.foo until every builder runs a ci-check that takes eridu.systems
         local flake="git+https://private.git.eridu.systems/$name?ref=$ref&rev=$sha"
         mkdir -p "$dir"
         echo "$(date +%s) running $level $name $sha $ref" >"$www/.run"

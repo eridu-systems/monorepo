@@ -26,7 +26,7 @@ let
     ];
     text = ''
       read -r flake level <<<"$SSH_ORIGINAL_COMMAND"
-      [[ $flake =~ ^git\+https://git\.eridu\.(foo|systems)/[A-Za-z0-9._-]+\?ref=[A-Za-z0-9._/-]+\&rev=[0-9a-f]{40}$ ]] || exit 2
+      [[ $flake =~ ^git\+https://private\.git\.eridu\.systems/[A-Za-z0-9._-]+\?ref=[A-Za-z0-9._/-]+\&rev=[0-9a-f]{40}$ ]] || exit 2
       [[ $level == fast || $level == full ]] || exit 2
       export HOME=/var/cache/ci
 
