@@ -1,11 +1,14 @@
 # Who has a merkavah already tries another (./try.nix) on sway, by the real keyboard and screen of the VM, and has theirs as it was afterwards.
 {
   testers,
-  python3,
+  pkgs,
   foot,
   wl-clipboard,
   merkavah-try,
 }:
+let
+  programs = import ./stranger-test pkgs;
+in
 testers.runNixOSTest {
   name = "merkavah-try";
   enableOCR = true;
@@ -36,7 +39,7 @@ testers.runNixOSTest {
     '';
     systemd.services.api = {
       wantedBy = [ "multi-user.target" ];
-      serviceConfig.ExecStart = "${python3}/bin/python3 ${./stranger-test/api.py}";
+      serviceConfig.ExecStart = "${pkgs.lib.getExe programs.api}";
     };
     virtualisation = {
       mountHostNixStore = false;

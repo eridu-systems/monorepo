@@ -314,7 +314,7 @@ in
       release = "noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.img";
       sha256 = "ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2";
       script = ./nix/ubuntu-test/ubuntu-window.sh;
-      programs = desktop;
+      programs = desktop ++ [ (import ./nix/stranger-test pkgs).window ];
     };
   };
   checks.x86_64-linux = {

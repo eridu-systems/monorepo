@@ -1,10 +1,13 @@
 # What ./stranger-test.nix does, for who has a desktop: one command, and all else happens in the window that it opens.
 {
   testers,
-  python3,
+  pkgs,
   desktop,
   site,
 }:
+let
+  programs = import ./stranger-test pkgs;
+in
 testers.runNixOSTest {
   name = "merkavah-stranger-window";
   nodes.machine = {
@@ -12,7 +15,7 @@ testers.runNixOSTest {
       isNormalUser = true;
       uid = 1000;
     };
-    environment.systemPackages = [ python3 ] ++ desktop;
+    environment.systemPackages = [ programs.window ] ++ desktop;
     # as any desktop has it
     hardware.graphics.enable = true;
     security.polkit.enable = true;
@@ -20,7 +23,7 @@ testers.runNixOSTest {
     services.nginx.virtualHosts.localhost.root = site "http://localhost";
     systemd.services.api = {
       wantedBy = [ "multi-user.target" ];
-      serviceConfig.ExecStart = "${python3}/bin/python3 ${./stranger-test/api.py}";
+      serviceConfig.ExecStart = "${pkgs.lib.getExe programs.api}";
     };
     virtualisation = {
       # nothing of merkavah is in the store but the files that nginx serves
@@ -42,7 +45,7 @@ testers.runNixOSTest {
 
     def window(pictures, command, *script):
         try:
-            shown = ada(f"hekhal-test-desktop python3 ${./stranger-test/window.py} /tmp/pictures/{pictures} " + " ".join(map(shlex.quote, [command, *script])))
+            shown = ada(f"hekhal-test-desktop window /tmp/pictures/{pictures} " + " ".join(map(shlex.quote, [command, *script])))
             print(shown)
             return shown
         finally:

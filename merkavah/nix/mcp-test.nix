@@ -3,19 +3,22 @@
   lib,
   runCommand,
   procps,
-  python3,
+  pkgs,
   agent,
 }:
+let
+  program = import ./fake-messages.nix pkgs;
+in
 runCommand "merkavah-mcp"
   {
     nativeBuildInputs = [
       procps
-      python3
+      (program "mcp-test-model" ./mcp-test-model.hs)
     ];
   }
   ''
-    export HOME=$TMPDIR MERKAVAH_LEDGER=$TMPDIR/ledger.db MERKAVAH_BRANCH=tester
-    timeout 400 python3 ${./mcp-test.py} ${
+    export HOME=$TMPDIR MERKAVAH_LEDGER=$TMPDIR/ledger.db MERKAVAH_BRANCH=tester BARN=${lib.getExe (program "barn" ./barn.hs)}
+    timeout 400 mcp-test-model ${
       lib.getExe (agent {
         name = "tester";
         main = ./mcp-test.hs;

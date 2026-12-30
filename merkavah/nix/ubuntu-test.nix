@@ -3,6 +3,7 @@
   lib,
   runCommand,
   fetchurl,
+  pkgs,
   python3,
   qemu_kvm,
   site,
@@ -20,6 +21,7 @@ let
     url = "https://cloud-images.ubuntu.com/releases/${release}";
     inherit sha256;
   };
+  person = import ./stranger-test pkgs;
   # this machine, as the VM sees it
   host = "http://10.0.2.2:8517";
 in
@@ -40,7 +42,12 @@ runCommand "merkavah-${lib.removeSuffix ".sh" (baseNameOf script)}"
   ''
     mkdir served $out
     ln -s ${site host}/* served/
-    cp ${./stranger-test}/*.py served/
+    # with all that it loads, as nothing there is of the store
+    mkdir dialogue
+    cp $(${lib.getBin pkgs.stdenv.cc.libc}/bin/ldd ${lib.getExe person.dialogue} | grep -Po "=> \K/nix/store/[^ ]*") ${lib.getExe person.dialogue} dialogue/
+    printf "#!/bin/sh\nexec /dialogue/ld-linux-x86-64.so.2 --library-path /dialogue /dialogue/dialogue \"\$@\"\n" > dialogue/run
+    chmod +x dialogue/run
+    tar cf served/dialogue.tar dialogue
     touch served/meta-data
     # the same as another version, which has another name
     mkdir unpacked served/later
@@ -57,7 +64,7 @@ runCommand "merkavah-${lib.removeSuffix ".sh" (baseNameOf script)}"
     ) "tar cf served/desktop.tar $(cat closure-* | grep '^/nix/store/' | sort -u)"}
     substitute ${script} served/user-data --subst-var-by host ${host} --subst-var-by path "${lib.makeBinPath programs}"
     python3 -m http.server --bind 127.0.0.1 --directory served 8517 2> /dev/null &
-    python3 ${./stranger-test/api.py} 2> /dev/null &
+    ${lib.getExe person.api} 2> /dev/null &
     qemu-img create -q -f qcow2 -F qcow2 -b ${image} disk 16G
     truncate -s 50M pictures
     timeout 1800 qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 4096 -display none -serial stdio -no-reboot \

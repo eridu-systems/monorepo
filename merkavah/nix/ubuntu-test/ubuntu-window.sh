@@ -21,14 +21,13 @@ curl -fsS @host@/desktop.tar | tar x -C /
     pgrep -u ada -l 'merkavah|agents|replumb|ghc|mold' >> /watched
   done
 ) &
-curl -fsS -o /window.py @host@/window.py
 loginctl enable-linger ada
 systemctl start "user@$(id -u ada)"
 test ! -e /run/opengl-driver
 
 window() {
   setpriv --reuid ada --regid ada --init-groups env -i -C /home/ada HOME=/home/ada USER=ada LANG=C.UTF-8 PATH=/home/ada/.local/bin:@path@:/usr/bin:/bin:/usr/sbin:/sbin \
-    hekhal-test-desktop python3 /window.py "$@"
+    hekhal-test-desktop window "$@"
 }
 
 # as the reader says that there is an empty text to edit, and the cursor is in it

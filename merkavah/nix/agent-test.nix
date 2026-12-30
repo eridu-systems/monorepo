@@ -3,19 +3,19 @@
   lib,
   runCommand,
   procps,
-  python3,
+  pkgs,
   agent,
 }:
 runCommand "merkavah-agent"
   {
     nativeBuildInputs = [
       procps
-      python3
+      (import ./fake-messages.nix pkgs "agent-test-model" ./agent-test-model.hs)
     ];
   }
   ''
     export HOME=$TMPDIR MERKAVAH_LEDGER=$TMPDIR/ledger.db
-    timeout 240 python3 ${./agent-test.py} ${
+    timeout 240 agent-test-model ${
       lib.getExe (agent {
         name = "tester";
         main = ./agent-test.hs;

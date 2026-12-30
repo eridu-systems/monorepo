@@ -1,9 +1,12 @@
 # A user whom root trusts with nothing runs `curl URL | sh` on NixOS, whose Nix has no part in it: they have an agent that they talk to, that acts, that doesn't see their files, and that is there after a reboot.
 {
   testers,
-  python3,
+  pkgs,
   site,
 }:
+let
+  programs = import ./stranger-test pkgs;
+in
 testers.runNixOSTest {
   name = "merkavah-stranger";
   nodes.machine = {
@@ -11,14 +14,14 @@ testers.runNixOSTest {
       isNormalUser = true;
       uid = 1000;
     };
-    environment.systemPackages = [ python3 ];
+    environment.systemPackages = [ programs.dialogue ];
     # lets a user have their services start with the machine
     security.polkit.enable = true;
     services.nginx.enable = true;
     services.nginx.virtualHosts.localhost.root = site "http://localhost";
     systemd.services.api = {
       wantedBy = [ "multi-user.target" ];
-      serviceConfig.ExecStart = "${python3}/bin/python3 ${./stranger-test/api.py}";
+      serviceConfig.ExecStart = "${pkgs.lib.getExe programs.api}";
     };
     virtualisation = {
       # nothing of merkavah is in the store but the files that nginx serves
@@ -36,7 +39,7 @@ testers.runNixOSTest {
         return machine.succeed(f"su -l ada -c {shlex.quote('export XDG_RUNTIME_DIR=/run/user/1000 PATH=~/.local/bin:$PATH; ' + command)}")
 
     def dialogue(command, *script):
-        shown = ada("python3 ${./stranger-test/dialogue.py} " + " ".join(map(shlex.quote, [command, *script])))
+        shown = ada("dialogue " + " ".join(map(shlex.quote, [command, *script])))
         print(shown)
         return shown
 
