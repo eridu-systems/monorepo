@@ -3,6 +3,7 @@
   writeShellApplication,
   findutils,
   git,
+  haskell,
   haskellPackages,
   nixfmt,
 }:
@@ -11,7 +12,8 @@ writeShellApplication {
   runtimeInputs = [
     findutils
     git
-    haskellPackages.fourmolu
+    # its libraries name GHC
+    (haskell.lib.justStaticExecutables haskellPackages.fourmolu)
     nixfmt
   ];
   text = builtins.readFile ./format.sh;

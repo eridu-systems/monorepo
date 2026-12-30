@@ -25,7 +25,7 @@ let
       ];
     }
   ) { }) "--ghc-options=-Werror";
-  relayer = pkgs.haskell.lib.dontCheck source;
+  relayer = pkgs.haskell.lib.justStaticExecutables (pkgs.haskell.lib.dontCheck source);
   smoke =
     pkgs.runCommand "relayer-smoke"
       {
