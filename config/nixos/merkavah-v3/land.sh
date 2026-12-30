@@ -57,7 +57,7 @@ if grep -qv '\.md$' <<< "$changed"; then
     fi
     for evaluation in "${evaluations[@]}"; do wait "$evaluation" || exit 1; done
   ) || refused "it doesn't evaluate"
-  sed 's/$/^*/' <<< "$derivations" | nix build --quiet --keep-going --no-link --stdin || refused "it doesn't build"
+  nix build --quiet --keep-going --no-link --stdin <<< "${derivations//$'\n'/^*$'\n'}^*" || refused "it doesn't build"
 fi
 for _ in 1 2 3 4 5; do
   if git push --quiet origin HEAD:refs/heads/main; then
