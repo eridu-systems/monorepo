@@ -46,7 +46,9 @@ let
         replumb =
           if optimised then previous.replumb else pkgs.haskell.lib.disableOptimization previous.replumb;
         hekhal = pkgs.haskell.lib.addBuildTools (dependencyWith (
-          final.callCabal2nix "hekhal" hekhal { vterm = pkgs.libvterm-neovim; }
+          final.callCabal2nix "hekhal" (import ../nix/source.nix lib "hekhal" hekhal) {
+            vterm = pkgs.libvterm-neovim;
+          }
         )) (import (hekhal + "/nix/programs.nix") pkgs);
         merkavah = own (
           final.callCabal2nix "merkavah" (sourceOf ./. [
@@ -55,7 +57,6 @@ let
             ./demo
             ./measure
             ./src
-            ./test
             ./windows
           ]) { }
         );
@@ -69,7 +70,6 @@ let
           final.callCabal2nix "merkavah-mcp" (sourceOf ./mcp [
             ./mcp/merkavah-mcp.cabal
             ./mcp/src
-            ./mcp/test
           ]) { }
         );
         merkavah-app = own (
@@ -78,14 +78,12 @@ let
             ./app/src
             ./app/terminal
             ./app/window
-            ./app/test
           ]) { }
         );
         merkavah-hekhal = own (
           final.callCabal2nix "merkavah-hekhal" (sourceOf ./hekhal [
             ./hekhal/merkavah-hekhal.cabal
             ./hekhal/src
-            ./hekhal/test
           ]) { }
         );
       }

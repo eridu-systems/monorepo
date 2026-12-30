@@ -9,20 +9,8 @@ let
     export HIEDB=$PWD/.hiedb
     [ -d .hie ] && hiedb index .hie >/dev/null 2>&1 || true
   '';
-  source = pkgs.haskell.lib.appendConfigureFlag (hp.callCabal2nix "facetious" (
-    pkgs.lib.fileset.toSource
-      {
-        root = ./.;
-        fileset = pkgs.lib.fileset.unions [
-          ./facetious.cabal
-          ./src
-          ./test
-        ];
-      }
-  ) { }) "--ghc-options=-Werror";
-  facetious = pkgs.haskell.lib.dontCheck source;
   devShell = hp.shellFor {
-    packages = _: [ source ];
+    packages = _: [ (pkgs.haskell.lib.doCheck hp.facetious) ];
     nativeBuildInputs = [
       hp.cabal-install
       hp.fourmolu
@@ -48,7 +36,7 @@ let
   });
 in
 {
-  packages.x86_64-linux.default = facetious;
+  packages.x86_64-linux.default = hp.facetious;
   devShells.x86_64-linux.default = devShell;
   checks.x86_64-linux.spec = cabalTest;
 }

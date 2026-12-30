@@ -59,10 +59,7 @@
         facetious = project ./facetious { inherit pkgs; };
         haskcord = project ./haskcord { inherit pkgs; };
         hekhal = project ./hekhal { inherit pkgs; };
-        kushim = project ./kushim {
-          inherit pkgs;
-          inherit (projects) facetious;
-        };
+        kushim = project ./kushim { inherit pkgs; };
         merkavah = project ./merkavah {
           inherit pkgs;
           inherit (projects.hekhal.packages.${system}) hk;

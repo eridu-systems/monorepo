@@ -2,7 +2,6 @@
 {
   self,
   pkgs,
-  facetious,
 }:
 let
   hp = pkgs.haskellPackages;
@@ -10,21 +9,8 @@ let
     export HIEDB=$PWD/.hiedb
     [ -d .hie ] && hiedb index .hie >/dev/null 2>&1 || true
   '';
-  source = pkgs.haskell.lib.appendConfigureFlag (hp.callCabal2nix "kushim" (pkgs.lib.fileset.toSource
-    {
-      root = ./.;
-      fileset = pkgs.lib.fileset.unions [
-        ./app
-        ./cbits
-        ./kushim.cabal
-        ./src
-        ./test
-      ];
-    }
-  ) { facetious = facetious.packages.x86_64-linux.default; }) "--ghc-options=-Werror";
-  kushim = pkgs.haskell.lib.dontCheck source;
   devShell = hp.shellFor {
-    packages = _: [ source ];
+    packages = _: [ (pkgs.haskell.lib.doCheck hp.kushim) ];
     nativeBuildInputs = [
       hp.cabal-install
       hp.fourmolu
@@ -51,7 +37,7 @@ let
   });
 in
 {
-  packages.x86_64-linux.default = kushim;
+  packages.x86_64-linux.default = hp.kushim;
   devShells.x86_64-linux.default = devShell;
   checks.x86_64-linux.spec = cabalTest;
 }

@@ -5,160 +5,62 @@
   pkgs,
   haskellLib,
 }:
-self: super: {
-  # The library under replumb, and so under all that is built on replumb: here, as every set that has replumb needs it.
-  dub = haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (
-    haskellLib.dontHaddock (
-      haskellLib.disableLibraryProfiling (
-        haskellLib.dontCheck (
-          self.callCabal2nix "dub" (lib.fileset.toSource {
-            root = ../dub;
-            fileset = lib.fileset.unions [
-              ../dub/dub.cabal
-              ../dub/src
-              ../dub/test
-            ];
-          }) { }
+self: super:
+let
+  # A package of this repository, whose tests its project's checks run.
+  own =
+    name: root: arguments:
+    haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (
+      haskellLib.dontHaddock (
+        haskellLib.disableLibraryProfiling (
+          haskellLib.dontCheck (self.callCabal2nix name (import ./source.nix lib name root) arguments)
         )
       )
-    )
-  );
+    );
+in
+{
+  # The library under replumb, and so under all that is built on replumb: here, as every set that has replumb needs it.
+  dub = own "dub" ../dub { };
   # Structured text and queries of it, under merkavah and in agents' REPLs.
-  nisaba = haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (
-    haskellLib.dontHaddock (
-      haskellLib.disableLibraryProfiling (
-        haskellLib.dontCheck (self.callCabal2nix "nisaba" ../nisaba { })
-      )
-    )
-  );
+  nisaba = own "nisaba" ../nisaba { };
   # A Haskell REPL, which sessions are. Two at once need more memory than a small builder has: only one with much has the feature.
   replumb =
-    (haskellLib.addBuildTools (import ../replumb/nix/programs.nix pkgs) (
-      haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (
-        haskellLib.dontHaddock (
-          haskellLib.disableLibraryProfiling (
-            haskellLib.dontCheck (
-              self.callCabal2nix "replumb" (lib.fileset.toSource {
-                root = ../replumb;
-                fileset = lib.fileset.unions [
-                  ../replumb/replumb.cabal
-                  ../replumb/src
-                  ../replumb/test
-                ];
-              }) { }
-            )
-          )
-        )
-      )
-    )).overrideAttrs
+    (haskellLib.addBuildTools (import ../replumb/nix/programs.nix pkgs) (own "replumb" ../replumb { }))
+    .overrideAttrs
       { requiredSystemFeatures = [ "big-parallel" ]; };
   # What its sessions tell the programs that show them.
-  replumb-wire = haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (
-    haskellLib.dontHaddock (
-      haskellLib.disableLibraryProfiling (self.callCabal2nix "replumb-wire" ../replumb/wire { })
-    )
-  );
+  replumb-wire = own "replumb-wire" ../replumb/wire { };
   # Connections between the programs, under each that has any.
-  facetious = haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (
-    haskellLib.dontHaddock (
-      haskellLib.disableLibraryProfiling (
-        haskellLib.dontCheck (self.callCabal2nix "facetious" ../facetious { })
-      )
-    )
-  );
+  facetious = own "facetious" ../facetious { };
   # Ledgers of events, under merkavah's channels.
-  kushim = haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (
-    haskellLib.dontHaddock (
-      haskellLib.disableLibraryProfiling (
-        haskellLib.dontCheck (self.callCabal2nix "kushim" ../kushim { })
-      )
-    )
-  );
+  kushim = own "kushim" ../kushim { };
   # Discord, under merkavah.
-  haskcord = haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (
-    haskellLib.dontHaddock (
-      haskellLib.disableLibraryProfiling (
-        haskellLib.dontCheck (self.callCabal2nix "haskcord" ../haskcord { })
-      )
-    )
-  );
+  haskcord = own "haskcord" ../haskcord { };
   # Haskell sessions in a process of their own: what reaches one, which does without GHC, and the process, a dynamic executable as replumb-session is.
-  replumb-client =
-    haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ]
-      (
-        haskellLib.dontHaddock (
-          haskellLib.disableLibraryProfiling (self.callCabal2nix "replumb-client" ../replumb/client { })
-        )
-      );
+  replumb-client = own "replumb-client" ../replumb/client { };
   replumb-daemon = haskellLib.enableSharedExecutables (
-    haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (
-      haskellLib.dontHaddock (
-        haskellLib.disableLibraryProfiling (
-          haskellLib.dontCheck (self.callCabal2nix "replumb-daemon" ../replumb/daemon { })
-        )
-      )
-    )
+    own "replumb-daemon" ../replumb/daemon { }
   );
   # What hekhal's windows are made of, under hekhal and the programs that are windows.
-  hekhal-core = haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (
-    haskellLib.dontHaddock (
-      haskellLib.disableLibraryProfiling (
-        haskellLib.dontCheck (
-          self.callCabal2nix "hekhal-core" ../hekhal/core {
-            harfbuzz = pkgs.callPackage ../hekhal/nix/harfbuzz.nix { };
-          }
-        )
-      )
-    )
-  );
+  hekhal-core = own "hekhal-core" ../hekhal/core {
+    harfbuzz = pkgs.callPackage ../hekhal/nix/harfbuzz.nix { };
+  };
   # Haskell sessions as hekhal's pages, whose values merkavah's pages show too.
-  hekhal-replumb =
-    haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ]
-      (
-        haskellLib.dontHaddock (
-          haskellLib.disableLibraryProfiling (
-            haskellLib.dontCheck (self.callCabal2nix "hekhal-replumb" ../hekhal/replumb { })
-          )
-        )
-      );
+  hekhal-replumb = own "hekhal-replumb" ../hekhal/replumb { };
   # LaTeX's formulas, which nothing draws yet.
-  hekhal-formula =
-    haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ]
-      (
-        haskellLib.dontHaddock (
-          haskellLib.disableLibraryProfiling (
-            haskellLib.dontCheck (
-              self.callCabal2nix "hekhal-formula" ../hekhal/formula {
-                ratex_ffi = pkgs.callPackage ../hekhal/nix/ratex.nix { };
-              }
-            )
-          )
-        )
-      );
+  hekhal-formula = own "hekhal-formula" ../hekhal/formula {
+    ratex_ffi = pkgs.callPackage ../hekhal/nix/ratex.nix { };
+  };
   # The windows themselves. glslang compiles their shader into the program.
   hekhal-native = haskellLib.addBuildTool pkgs.buildPackages.glslang (
-    haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (
-      haskellLib.dontHaddock (
-        haskellLib.disableLibraryProfiling (
-          haskellLib.dontCheck (
-            self.callCabal2nix "hekhal-native" ../hekhal/native {
-              accesskit = pkgs.callPackage ../hekhal/nix/accesskit.nix { };
-              sdl3 = pkgs.callPackage ../hekhal/nix/sdl3.nix { };
-            }
-          )
-        )
-      )
-    )
+    own "hekhal-native" ../hekhal/native {
+      accesskit = pkgs.callPackage ../hekhal/nix/accesskit.nix { };
+      sdl3 = pkgs.callPackage ../hekhal/nix/sdl3.nix { };
+    }
   );
   # The program that serves Haskell sessions to them. It is a dynamic executable: a static one makes the interpreter load a second copy of every library.
   replumb-session = haskellLib.enableSharedExecutables (
-    haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (
-      haskellLib.dontHaddock (
-        haskellLib.disableLibraryProfiling (
-          haskellLib.dontCheck (self.callCabal2nix "replumb-session" ../replumb/session { })
-        )
-      )
-    )
+    own "replumb-session" ../replumb/session { }
   );
   # callCabal2nix runs it during evaluation. The unstable one has another Cabal, and so a second copy of the set to evaluate.
   cabal2nix-unstable = pkgs.buildPackages.cabal2nix-unwrapped;

@@ -5,16 +5,8 @@
 }:
 let
   hp = pkgs.haskellPackages;
-  source = hp.callCabal2nix "haskcord" (pkgs.lib.fileset.toSource {
-    root = ./.;
-    fileset = pkgs.lib.fileset.unions [
-      ./haskcord.cabal
-      ./src
-      ./test
-    ];
-  }) { };
   devShell = hp.shellFor {
-    packages = _: [ source ];
+    packages = _: [ (pkgs.haskell.lib.doCheck hp.haskcord) ];
     nativeBuildInputs = [
       hp.cabal-install
       hp.fourmolu

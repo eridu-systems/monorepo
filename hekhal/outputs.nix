@@ -15,21 +15,38 @@ let
     haskell.overrideCabal package (_: {
       preCheck = "export HEKHAL_FONTS=${fonts}";
     });
+  # The package with its tests, which are in the directory.
+  checked = src: package: haskell.doCheck (haskell.overrideSrc package { inherit src; });
   # It fills more memory than a small builder gives all its builds: only one with much has the feature.
-  hekhal =
-    (withFonts (
-      tested (
-        haskell.addTestToolDepends (haskell.addBuildTools (hp.callCabal2nix "hekhal" ./. {
-          vterm = pkgs.libvterm-neovim;
-        }) programs) [ pkgs.util-linux ]
+  unconfigured =
+    (tested (
+      haskell.dontCheck (
+        haskell.addTestToolDepends (haskell.addBuildTools (hp.callCabal2nix "hekhal"
+          (import ../nix/source.nix pkgs.lib "hekhal" ./.)
+          {
+            vterm = pkgs.libvterm-neovim;
+          }
+        ) programs) [ pkgs.util-linux ]
       )
     )).overrideAttrs
       { requiredSystemFeatures = [ "big-parallel" ]; };
-  unconfigured = haskell.dontCheck hekhal;
-  core = withFonts (haskell.doCheck hp.hekhal-core);
-  native = tested hp.hekhal-native;
-  replumb = withFonts (haskell.doCheck hp.hekhal-replumb);
-  formula = haskell.doCheck hp.hekhal-formula;
+  hekhal = withFonts (
+    checked (pkgs.lib.fileset.toSource {
+      root = ./.;
+      fileset = pkgs.lib.fileset.unions [
+        ./app
+        ./app-client
+        ./cbits
+        ./hekhal.cabal
+        ./src
+        ./test
+      ];
+    }) unconfigured
+  );
+  core = withFonts (checked ./core hp.hekhal-core);
+  native = checked ./native (tested hp.hekhal-native);
+  replumb = withFonts (checked ./replumb hp.hekhal-replumb);
+  formula = checked ./formula hp.hekhal-formula;
   fontsOf = pkgs.callPackage ./nix/fonts.nix { };
   fonts = fontsOf { };
   hkOf = pkgs.callPackage ./nix/hk.nix { };
@@ -58,7 +75,7 @@ in
   checks.x86_64-linux = {
     tests = hekhal;
     core-tests = core;
-    native-tests = withFonts (haskell.addTestToolDepends (haskell.doCheck native) testDesktop);
+    native-tests = withFonts (haskell.addTestToolDepends native testDesktop);
     replumb-tests = replumb;
     formula-tests = formula;
   };
