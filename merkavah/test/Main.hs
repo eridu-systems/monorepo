@@ -49,7 +49,7 @@ main =
         -- one for all tests, as they run at once: each adds its server to the known ones
         Environment.setEnv "XDG_DATA_HOME" data'
         -- they wait more than they compute, on one processor
-        Environment.setEnv "TASTY_NUM_THREADS" "8"
+        Environment.setEnv "TASTY_NUM_THREADS" "16"
         url <- Environment.lookupEnv "MERKAVAH_INFER_LIVE"
         model <- Environment.lookupEnv "MERKAVAH_INFER_LIVE_MODEL"
         let liveTests = [InferSpec.live (Text.pack address) (maybe "" Text.pack model) | Just address <- [url]]

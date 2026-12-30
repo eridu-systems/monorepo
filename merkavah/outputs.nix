@@ -216,8 +216,11 @@ let
       hekhal-spec = inBuiltTree "hekhal-spec" ''
         test-bin/merkavah-hekhal-spec
       '';
+      # One of the tests takes longer than all others. They can't run at once in one process, as they share servers.
       mcp-spec = inBuiltTree "mcp-spec" ''
-        test-bin/merkavah-mcp-spec
+        test-bin/merkavah-mcp-spec --pattern '/ten thousand pushes/' &
+        test-bin/merkavah-mcp-spec --pattern '!/ten thousand pushes/'
+        wait $!
       '';
       app-spec = inBuiltTree "app-spec" ''
         test-bin/merkavah-app-spec
