@@ -24,7 +24,7 @@ let
         fonttools varLib.instancer ${font} wght=${toString weight} -o $out
       '';
   # as fallbacks are taken in the order of their names, it comes before the other
-  marks = runCommand "marks.ttf" { nativeBuildInputs = [ python3.pkgs.fonttools ]; } "python3 ${./marks.py} $out";
+  marks = runCommand "marks.ttf" { nativeBuildInputs = [ python3.pkgs.fonttools ]; } "ttx -q --no-recalc-timestamp -o $out ${./marks.ttx}";
   named =
     face: files:
     lib.mapAttrs' (style: lib.nameValuePair "${face}-${style}.ttf") (

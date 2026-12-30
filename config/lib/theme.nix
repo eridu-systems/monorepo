@@ -9,34 +9,17 @@
 # the terminal's ANSI palette, and the green/yellow/red of a gauge.
 { pkgs, private }:
 let
-  # Bought, and so not in this repository. Decompressed, since pango only loads faces harfbuzz can read, and harfbuzz
-  # cannot read woff2: it would silently fall back to the next family. Served
-  # as TrueType rather than CFF because Qt forces FreeType's stem darkening on
+  # Bought, and so not in this repository. TrueType rather than CFF because Qt forces FreeType's stem darkening on
   # for CFF, which makes qutebrowser draw it bolder than everything else.
-  tx-02-data-pkg =
-    pkgs.runCommand "tx-02-data"
-      {
-        nativeBuildInputs = [
-          (pkgs.python3.withPackages (p: [
-            p.fonttools
-            p.brotli
-          ]))
-        ];
-      }
-      ''
-        mkdir -p $out/share/fonts/truetype
-        for style in Regular Bold; do
-          font=${private.assets}/TX-02-Data-$style.woff2
-          to=$out/share/fonts/truetype/TX-02-Data-$style.ttf
-          if [ -e "$font" ]; then
-            python3 ${./tx-02-data.py} "$font" "$to"
-          else
-            # config/example hasn't the font, as it is bought
-            [ $style = Regular ] && of= || of=-$style
-            ln -s ${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSansMono$of.ttf "$to"
-          fi
-        done
-      '';
+  tx-02-data-pkg = pkgs.runCommand "tx-02-data" { } ''
+    mkdir -p $out/share/fonts/truetype
+    for style in Regular Bold; do
+      font=${private.assets}/TX-02-Data-$style.ttf
+      # config/example hasn't the font, as it is bought
+      [ -e "$font" ] || font=${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSansMono$([ $style = Regular ] || echo -$style).ttf
+      cp "$font" $out/share/fonts/truetype/TX-02-Data-$style.ttf
+    done
+  '';
   # nixpkgs' libre-franklin has only the static faces, none between 400 and 500
   libre-franklin-pkg =
     let
@@ -47,6 +30,19 @@ let
           url = "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/librefranklin/${file}%5Bwght%5D.ttf";
           inherit hash;
         };
+      upright = variable "LibreFranklin" "sha256-IynzlLEO0ccRB98g/dwR4rsbaMHsuzhfl1s2/WSpcfg=";
+      italic = variable "LibreFranklin-Italic" "sha256-uNL0AgO9TZD+PoBZU9m3nWKmSG23VtmEsNjvRDWzZ7o=";
+      weights = [
+        "Thin"
+        "ExtraLight"
+        "Light"
+        "Regular"
+        "Medium"
+        "SemiBold"
+        "Bold"
+        "ExtraBold"
+        "Black"
+      ];
     in
     pkgs.runCommand "libre-franklin"
       {
@@ -65,9 +61,27 @@ let
       }
       ''
         mkdir -p $out/share/fonts/truetype $web
-        python3 ${./libre-franklin.py} $out/share/fonts/truetype $web \
-          ${variable "LibreFranklin" "sha256-IynzlLEO0ccRB98g/dwR4rsbaMHsuzhfl1s2/WSpcfg="} \
-          ${variable "LibreFranklin-Italic" "sha256-uNL0AgO9TZD+PoBZU9m3nWKmSG23VtmEsNjvRDWzZ7o="}
+        # face SOURCE NAME WEIGHT STYLE: as TrueType, and as WOFF2 with its rule in the stylesheet
+        face() {
+          to=$out/share/fonts/truetype/$2.ttf
+          fonttools varLib.instancer -q $1 wght=$3 -o $to --remove-overlaps --update-name-table
+          if [ $3 = 400 ]; then
+            # cut at 450, with the name and the weight that programs ask for
+            ttx -q -t name -o - $to > name.ttx
+            fonttools varLib.instancer -q $1 wght=450 -o cut.ttf --remove-overlaps
+            ttx -q -t OS/2 -o - cut.ttf | sed '/usWeightClass/s/450/400/' > weight.ttx
+            ttx -q -f --no-recalc-timestamp -m cut.ttf -o weighed.ttf weight.ttx
+            ttx -q -f --no-recalc-timestamp -m weighed.ttf -o $to name.ttx
+          fi
+          fonttools ttLib.woff2 compress -o $web/$2.woff2 $to
+          echo "@font-face { font-family: \"Libre Franklin\"; font-weight: $3; font-style: $4; font-display: swap; src: url(\"$2.woff2\") format(\"woff2\"); }" >> $web/libre-franklin.css
+        }
+        ${pkgs.lib.concatStrings (
+          pkgs.lib.imap1 (hundreds: name: ''
+            face ${upright} LibreFranklin-${name} ${toString hundreds}00 normal
+            face ${italic} LibreFranklinItalic-${pkgs.lib.removePrefix "Regular" name}Italic ${toString hundreds}00 italic
+          '') weights
+        )}
       '';
 in
 rec {
