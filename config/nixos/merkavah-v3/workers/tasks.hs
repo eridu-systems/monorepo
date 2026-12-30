@@ -20,7 +20,7 @@ import System.Exit (ExitCode (..))
 import System.FilePath (takeDirectory, (</>))
 import System.Process (callProcess, readProcess, readProcessWithExitCode)
 import Tasks (Task (..))
-import Tasks.Files (carry, whole)
+import Tasks.Files (carry, kept, whole)
 import Tasks.Running
 import Usage (accountsFor, placesFor)
 import Worker (Outcome (..))
@@ -49,7 +49,7 @@ main = do
                     (ExitFailure code, _, why) -> ioError (userError (Text.unpack (name it) <> " ended with " <> show code <> ": " <> why))
             -- what the worker said, once its files are there
             onBoard it said = withOwnLedger (ledgerOf it) \ledger -> do
-                text <- whole ledger (Text.strip (Text.pack said))
+                text <- kept ledger (Text.strip (Text.pack said)) >>= whole ledger
                 text <$ carry ledger shared text
             end it = callProcess "systemctl" ["--user", "stop", "worker-" <> Text.unpack (name it) <> "-*"]
             places = do

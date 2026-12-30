@@ -1,13 +1,24 @@
 -- | The files that a text shows or links to, which go with it from ledger to ledger.
-module Tasks.Files (whole, carry) where
+module Tasks.Files (kept, whole, carry) where
 
+import Control.Exception (Handler (..), IOException, catches)
 import Data.Foldable (traverse_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Kushim (Ledger, Transaction)
 import Kushim qualified
-import Merkavah.Picture (completed, targetText)
+import Merkavah.Here.Pictures (embedded)
+import Merkavah.Picture (completed, link, linking, targetText)
 import Merkavah.Pointing (carried, pointed)
+import Replumb.Files (FilesFailure)
+
+-- | The text with the files that it shows by their absolute paths in the ledger. One that can't be read stays a path.
+kept :: Ledger -> Text -> IO Text
+kept ledger = linking \words' target ->
+    let written = link words' target
+     in if "/" `Text.isPrefixOf` target
+            then embedded ledger written `catches` [Handler \(_ :: IOException) -> pure written, Handler \(_ :: FilesFailure) -> pure written]
+            else pure written
 
 -- | The text as another ledger can have it: with whole refs, also in links, @[formulas](ref:3f9a2c17)@.
 whole :: Ledger -> Text -> IO Text

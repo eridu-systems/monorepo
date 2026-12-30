@@ -46,7 +46,7 @@ import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Timeout (timeout)
 import Tasks
-import Tasks.Files (carry, whole)
+import Tasks.Files (carry, kept, whole)
 import Tasks.Running (Workers (..), running)
 import Test.Tasty (TestTree, defaultMain, localOption, mkTimeout, testGroup)
 import Test.Tasty.HUnit (assertBool, testCase, (@?=))
@@ -98,6 +98,16 @@ tests =
                 withAsync (hears own) \_ ->
                     eventually "the report" own (map (.event.text) <$> (Kushim.lookup "Patricia" >>= mapM_ Kushim.at >> Kushim.query (Kushim.ofKind "task"))) (== [report])
                 traverse (Kushim.transact own . Kushim.get) [goat, formulas] >>= (@?= [Just ("image/png", "a goat"), Just ("application/pdf", "formulas")]) . map (Haskcord.blobIn . (.event))
+        , testCase "a file that a report shows by its absolute path is in the ledger, and one that isn't there stays a path" $
+            withLedger \worker -> withSystemTempDirectory "kept" \directory -> do
+                let goat = directory </> "goat.txt"
+                    lost = "![a goose](" <> Text.pack (directory </> "goose.png") <> ") ![](barley.png)"
+                writeFile goat "a goat"
+                report <- kept worker ("![the goat](" <> Text.pack goat <> ") " <> lost)
+                [ref] <- pure (Kushim.refsIn report)
+                report @?= Haskcord.showing "the goat" ref <> " " <> lost
+                blob <- Kushim.transact worker (Kushim.get ref)
+                fmap snd (Haskcord.blobIn blob.event) @?= Just "a goat"
         , testCase "secrets are printed, and commands have the fakes from then on" $
             Warp.testWithApplication (pure \_ respond -> respond (responseLBS status200 [] "[{\"name\":\"BARLEY_TOKEN\",\"sites\":[\"site.test\"],\"places\":[\"header authorization\"],\"fake\":\"ghp_x\"}]")) \port -> do
                 setEnv "SECRETS" ("http://127.0.0.1:" <> show port)

@@ -44,6 +44,7 @@ import Merkavah.Agent
 import Merkavah.Channel qualified as Channel
 import Merkavah.Event
 import Merkavah.Here (here)
+import Merkavah.Here.Pictures (embedded)
 import Merkavah.Moment (Moment, exactly, fromExactly, now, shown, sleep)
 import Merkavah.Run (withOwnLedger)
 import Merkavah.Word (has, word)
@@ -109,7 +110,7 @@ silentOf kind since awaited it at = newEvent kind ([("task", written it.ref), ("
 silentSince :: Task -> Maybe Moment
 silentSince it = it.silent >>= known "since" >>= fromExactly
 
--- | Something to do, for a new agent on mattock that knows nothing but the text, once there is room for it. You are told what came of it, or what it asks. Files that it shows or links to by their refs go along.
+-- | Something to do, for a new agent on mattock that knows nothing but the text, once there is room for it. You are told what came of it, or what it asks. A file in it, `![the goat](goat.png)` or by its ref, goes along.
 task :: Text -> IO ()
 task = taskAfter []
 
@@ -138,7 +139,7 @@ onBoard :: (Text -> Moment -> ((Text -> Event) -> Text -> IO Ref) -> [Task] -> I
 onBoard action = here \ledger Mark{name = own} -> do
     at <- now
     withOwnLedger "@board" \shared -> do
-        let say event text = whole ledger text >>= \it -> Channel.post shared ledger (event it) (Kushim.extend board)
+        let say event text = embedded ledger text >>= whole ledger >>= \it -> Channel.post shared ledger (event it) (Kushim.extend board)
         onBranch shared board (Kushim.query mempty) >>= action own at say . tasksIn
 
 -- | The newest task that has this name, or these words in it.
