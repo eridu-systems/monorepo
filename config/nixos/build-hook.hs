@@ -107,9 +107,10 @@ readString = do
     ByteString.take size <$> readBytes ((size + 7) `div` 8 * 8)
 
 readSettings :: IO [(ByteString, ByteString)]
-readSettings = readInt >>= \case
-    0 -> pure []
-    _ -> (:) <$> ((,) <$> readString <*> readString) <*> readSettings
+readSettings =
+    readInt >>= \case
+        0 -> pure []
+        _ -> (:) <$> ((,) <$> readString <*> readString) <*> readSettings
 
 readRequest :: IO Request
 readRequest = do
@@ -161,11 +162,14 @@ score machine said = min said.available (3 * 2 ^ (20 :: Int)) * machine.speedFac
 
 report :: Int -> Machine -> IO (Maybe Report)
 report port machine =
-    either (\(_ :: IOException) -> Nothing) (parsed =<<) <$> try (timeout 2_000_000 do
-        target : _ <- Socket.getAddrInfo (Just Socket.defaultHints{Socket.addrSocketType = Socket.Stream}) (Just (Text.unpack machine.address)) (Just (show port))
-        bracket (Socket.openSocket target) Socket.close \socket -> do
-            Socket.connect socket (Socket.addrAddress target)
-            bracket (Socket.socketToHandle socket ReadMode) hClose hGetLine)
+    either (\(_ :: IOException) -> Nothing) (parsed =<<)
+        <$> try
+            ( timeout 2_000_000 do
+                target : _ <- Socket.getAddrInfo (Just Socket.defaultHints{Socket.addrSocketType = Socket.Stream}) (Just (Text.unpack machine.address)) (Just (show port))
+                bracket (Socket.openSocket target) Socket.close \socket -> do
+                    Socket.connect socket (Socket.addrAddress target)
+                    bracket (Socket.socketToHandle socket ReadMode) hClose hGetLine
+            )
   where
     parsed line = case mapM readMaybe (words line) of
         Just [available, cores, load] -> Just Report{..}
@@ -188,18 +192,20 @@ send hook machine request = do
             <> int (length request.features)
             <> foldMap (string . encodeUtf8) request.features
     hFlush to
-    let listen = hIsEOF from >>= \case
-            True -> pure ()
-            False -> ByteString.Char8.hGetLine from >>= \case
-                "# accept" -> do
-                    ByteString.hPut stderr "# accept\n"
-                    -- it has this process's standard error, whose end tells nix that the build is done
-                    readIORef hook.turn >>= mapM_ giveUp
-                    void (forkIO (forward stdin to >> hClose to))
-                    forward from stderr
-                    exitWith =<< waitForProcess remote
-                line | "# " `ByteString.isPrefixOf` line -> pure ()
-                line -> ByteString.hPut stderr (line <> "\n") >> listen
+    let listen =
+            hIsEOF from >>= \case
+                True -> pure ()
+                False ->
+                    ByteString.Char8.hGetLine from >>= \case
+                        "# accept" -> do
+                            ByteString.hPut stderr "# accept\n"
+                            -- it has this process's standard error, whose end tells nix that the build is done
+                            readIORef hook.turn >>= mapM_ giveUp
+                            void (forkIO (forward stdin to >> hClose to))
+                            forward from stderr
+                            exitWith =<< waitForProcess remote
+                        line | "# " `ByteString.isPrefixOf` line -> pure ()
+                        line -> ByteString.hPut stderr (line <> "\n") >> listen
     listen
     hClose to
     hClose from

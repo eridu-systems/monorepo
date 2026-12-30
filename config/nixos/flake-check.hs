@@ -146,18 +146,23 @@ evaluate settings paths = do
                 , -- a heap that grows by a tenth between collections, not a third
                   env = Just (Map.toList (Map.insert "GC_FREE_SPACE_DIVISOR" "10" (Map.fromList environment)))
                 }
-        watch process = getPid process >>= mapM_ \pid -> do
-            at <- length <$> readIORef done
-            resident <- residentMiB pid
-            when (resident > maximum (map budgetOf (take 1 (drop at paths) <> [last paths | at >= length paths]))) do
-                writeIORef over True
-                signalProcess sigKILL pid
-            threadDelay 50_000
-            watch process
+        watch process =
+            getPid process >>= mapM_ \pid -> do
+                at <- length <$> readIORef done
+                resident <- residentMiB pid
+                when (resident > maximum (map budgetOf (take 1 (drop at paths) <> [last paths | at >= length paths]))) do
+                    writeIORef over True
+                    signalProcess sigKILL pid
+                threadDelay 50_000
+                watch process
     withCreateProcess command \_ _ from process -> withAsync (watch process) \_ -> do
-        traverse_ (`eachLine` \line -> case Text.words <$> Text.stripPrefix "trace: flake-check " line of
-            Just [derivation, output] -> modifyIORef' done ((derivation, output) :)
-            _ -> say line) from
+        traverse_
+            ( `eachLine`
+                \line -> case Text.words <$> Text.stripPrefix "trace: flake-check " line of
+                    Just [derivation, output] -> modifyIORef' done ((derivation, output) :)
+                    _ -> say line
+            )
+            from
         void (waitForProcess process)
     outputs <- zipWith (\path (derivation, output) -> Output{..}) paths . reverse <$> readIORef done
     tooLarge <- readIORef over
@@ -189,14 +194,22 @@ sayFailed what path = say ("error: failed to " <> what <> " attribute '" <> from
 build :: Settings -> IORef [Text] -> [Output] -> IO Bool
 build _ _ [] = pure True
 build settings broken outputs = do
-    ended <- timeout 7_200_000_000 (withCreateProcess command \to _ from process -> do
-        traverse_ (\input -> ByteString.hPut input (encodeUtf8 (Text.unlines [it.derivation <> "^*" | it <- outputs])) >> hClose input) to
-        previous <- newIORef Nothing
-        traverse_ (`eachLine` \line -> do
-            say line
-            readIORef previous >>= traverse_ \derivation -> unless ("dependenc" `Text.isInfixOf` line) (modifyIORef' broken (derivation :))
-            writeIORef previous (cannotBuild line)) from
-        waitForProcess process)
+    ended <-
+        timeout
+            7_200_000_000
+            ( withCreateProcess command \to _ from process -> do
+                traverse_ (\input -> ByteString.hPut input (encodeUtf8 (Text.unlines [it.derivation <> "^*" | it <- outputs])) >> hClose input) to
+                previous <- newIORef Nothing
+                traverse_
+                    ( `eachLine`
+                        \line -> do
+                            say line
+                            readIORef previous >>= traverse_ \derivation -> unless ("dependenc" `Text.isInfixOf` line) (modifyIORef' broken (derivation :))
+                            writeIORef previous (cannotBuild line)
+                    )
+                    from
+                waitForProcess process
+            )
     when (isNothing ended) (say "error: the builds took more than 2 hours")
     if ended == Just ExitSuccess
         then pure True

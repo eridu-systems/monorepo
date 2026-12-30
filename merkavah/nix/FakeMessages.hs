@@ -92,9 +92,10 @@ withProgram :: [String] -> ((IO () -> IO ()) -> IO a) -> IO a
 withProgram command action = do
     running <- newIORef Nothing
     let start = spawnProcess (concat (take 1 command)) (drop 1 command) >>= writeIORef running . Just
-        kill = readIORef running >>= mapM_ \process -> do
-            getPid process >>= mapM_ (signalProcess sigKILL)
-            waitForProcess process
+        kill =
+            readIORef running >>= mapM_ \process -> do
+                getPid process >>= mapM_ (signalProcess sigKILL)
+                waitForProcess process
     bracket_ start kill (action \between -> kill >> between >> start)
 
 -- | Kills the process that has the agent's session.

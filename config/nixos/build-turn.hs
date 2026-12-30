@@ -8,14 +8,14 @@ module Main (main) where
 import Control.Concurrent (threadDelay)
 import Control.Exception (catch, throwIO)
 import Control.Monad (when)
-import Data.Maybe (isNothing)
 import Data.ByteString.Char8 qualified as ByteString
 import Data.Char (isDigit)
 import Data.List (sort)
+import Data.Maybe (isNothing)
 import Data.Time.Clock.POSIX (getPOSIXTime)
+import Foreign.C (CInt (..), throwErrnoIfMinus1Retry_)
 import GHC.Clock (getMonotonicTime)
 import GHC.Conc (getNumProcessors)
-import Foreign.C (CInt (..), throwErrnoIfMinus1Retry_)
 import GHC.IO.FD (FD (..))
 import GHC.IO.Handle.FD (handleToFd)
 import System.Directory (listDirectory, removeFile, renameFile)
@@ -85,18 +85,20 @@ lacking free size now starts = do
     let unsettled = [(1 - (now - start.time) / settled, start.size) | start <- starts]
         burdened = load + sum [part * threadsEach | (part, _) <- unsettled]
         since = now - maximum (0 : [start.time | start <- starts])
-    pure if
-        | available < size + sum [part * taken | (part, taken) <- unsettled] -> Just ("memory, " <> show (floor available :: Int) <> " MiB is free")
-        | burdened > processors * (1.5 + since / settled) -> Just ("threads, the load is " <> show (round burdened :: Int))
-        | otherwise -> Nothing
+    pure
+        if
+            | available < size + sum [part * taken | (part, taken) <- unsettled] -> Just ("memory, " <> show (floor available :: Int) <> " MiB is free")
+            | burdened > processors * (1.5 + since / settled) -> Just ("threads, the load is " <> show (round burdened :: Int))
+            | otherwise -> Nothing
 
 isNext :: FilePath -> FilePath -> IO Bool
 isNext queue mine = go . sort . filter (\name -> all isDigit (take 1 name) && name < mine) =<< listDirectory queue
   where
     go [] = pure True
-    go (name : later) = waits (queue </> name) >>= \case
-        True -> pure False
-        False -> leave queue name >> go later
+    go (name : later) =
+        waits (queue </> name) >>= \case
+            True -> pure False
+            False -> leave queue name >> go later
 
 -- | Whether the place is still someone's.
 waits :: FilePath -> IO Bool

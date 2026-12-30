@@ -32,23 +32,23 @@ let
 
   hook = lib.getExe (import ./build-hook.nix pkgs);
   hookConfig = pkgs.writeText "build-hook.json" (
-        builtins.toJSON {
-          inherit reportPort;
-          # the waiting ends with the hook
-          turn = lib.optionals (config.eridu.buildBudget.turn != null) [
-            "${pkgs.util-linux}/bin/setpriv"
-            "--pdeathsig"
-            "TERM"
-            (lib.getExe config.eridu.buildBudget.turn)
-          ];
-          inherit (config.eridu.buildBudget) first heavyBuild sizes;
-          machines = lib.attrValues others;
-          here =
-            machines.${me} or (machine me {
-              maxJobs = 1;
-              speedFactor = 1;
-            });
-        }
+    builtins.toJSON {
+      inherit reportPort;
+      # the waiting ends with the hook
+      turn = lib.optionals (config.eridu.buildBudget.turn != null) [
+        "${pkgs.util-linux}/bin/setpriv"
+        "--pdeathsig"
+        "TERM"
+        (lib.getExe config.eridu.buildBudget.turn)
+      ];
+      inherit (config.eridu.buildBudget) first heavyBuild sizes;
+      machines = lib.attrValues others;
+      here =
+        machines.${me} or (machine me {
+          maxJobs = 1;
+          speedFactor = 1;
+        });
+    }
   );
 
   # What comes in is built here or not at all: `builders` is empty for it, so it isn't sent on. Without --process-ops,

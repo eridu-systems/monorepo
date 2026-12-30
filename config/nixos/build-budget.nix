@@ -96,7 +96,9 @@ in
       eridu.buildBudget.turn = pkgs.writeShellApplication {
         name = "build-turn";
         text = ''
-          exec ${lib.getExe (program "build-turn" { main = ./build-turn.hs; })} ${queue} ${lib.getExe cfg.freeMemory} ${toString cfg.heavyBuild} "$@"
+          exec ${
+            lib.getExe (program "build-turn" { main = ./build-turn.hs; })
+          } ${queue} ${lib.getExe cfg.freeMemory} ${toString cfg.heavyBuild} "$@"
         '';
       };
       environment.systemPackages = [ cfg.turn ];

@@ -97,7 +97,10 @@ patches =
         0x13f8
         (hex "b8 08 00 00 00 48 8d 1d 64 82 9b 03 b9 01 00 00 00 e8 12 78 4d fe")
         -- mov eax,240; lea rbx,[the setting's type]; mov ecx,1; call runtime.mallocgc
-        ( hex "b8 f0 00 00 00" <> relative "48 8d 1d" 0x8e9c2dd 0xd090958 <> hex "b9 01 00 00 00" <> relative "e8" 0x8e9c2e9 0x73dc980
+        ( hex "b8 f0 00 00 00"
+            <> relative "48 8d 1d" 0x8e9c2dd 0xd090958
+            <> hex "b9 01 00 00 00"
+            <> relative "e8" 0x8e9c2e9 0x73dc980
             -- for ecx from 5 to 1: the setting at rax+40*ecx is of category ecx and threshold 4, and the pointer at rax+8*ecx-8 is to it
             <> hex "b9 05 00 00 00 48 8d 14 89 48 8d 14 d0 89 4a 08 c7 42 0c 04 00 00 00 48 89 54 c8 f8 ff c9 75 e5"
             -- mov rcx,rax; mov eax,5; mov rsi,[rsp+0x458]; jmp to where the slice is used
@@ -114,7 +117,10 @@ patches =
         0
         ""
         -- from BuildGenerateContentRequest: mov r10d,[rsp+0xb0]; call readLimit; mov [rax+0x2c],r10d; jmp
-        ( hex "44 8b 94 24 b0 00 00 00" <> relative "e8" 0x73e75a8 0x73e75c8 <> hex "44 89 50 2c" <> relative "e9" 0x73e75b1 0xa1ce14a
+        ( hex "44 8b 94 24 b0 00 00 00"
+            <> relative "e8" 0x73e75a8 0x73e75c8
+            <> hex "44 89 50 2c"
+            <> relative "e9" 0x73e75b1 0xa1ce14a
             -- from BuildRequest: mov r10d,[rsp+0x78]; call readLimit; mov [rax],r10d; jmp
             <> hex "44 8b 54 24 78"
             <> relative "e8" 0x73e75bb 0x73e75c8

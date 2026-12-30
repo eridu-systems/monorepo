@@ -55,9 +55,10 @@ main = do
             then filesBelow source "." >>= traverse_ \inside -> place bundle (source </> inside) (out </> target </> inside)
             else canonicalizePath source >>= \real -> place bundle real (out </> target)
     copyPackages bundle
-    programs <- filesBelow out "." >>= traverse \inside -> do
-        link <- pathIsSymbolicLink (out </> inside)
-        if link then pure Nothing else fmap (\offset -> show offset <> " " <> inside) <$> loosen out (out </> inside)
+    programs <-
+        filesBelow out "." >>= traverse \inside -> do
+            link <- pathIsSymbolicLink (out </> inside)
+            if link then pure Nothing else fmap (\offset -> show offset <> " " <> inside) <$> loosen out (out </> inside)
     writeFile (out </> "interpreters") (unlines (sort (catMaybes programs)))
 
 place :: Bundle -> FilePath -> FilePath -> IO ()
