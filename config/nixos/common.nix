@@ -134,6 +134,7 @@ in
         settings."org/gnome/desktop/interface" = {
           color-scheme = "prefer-dark";
           cursor-blink = false;
+          gtk-enable-primary-paste = false;
         };
       }
     ];

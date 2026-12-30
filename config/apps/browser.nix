@@ -566,6 +566,9 @@ let
         lockPref("font.name.sans-serif.x-western", "${theme.fonts.sansSerif.family}");
         lockPref("font.name.serif.x-western", "${theme.fonts.serif.family}");
 
+        // a middle click opens links in tabs and scrolls: without a primary clipboard, as niri has it, it would paste the other one
+        lockPref("middlemouse.paste", false);
+
         // dark chrome, dark about: pages, and dark for the pages that ask
         lockPref("browser.theme.toolbar-theme", 0);
         lockPref("browser.theme.content-theme", 0);
