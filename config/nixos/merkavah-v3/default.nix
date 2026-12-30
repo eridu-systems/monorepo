@@ -88,7 +88,7 @@ let
         environment =
           own
           // {
-            MERKAVAH_HEARING = import ../../../nix/hearing.nix { inherit pkgs; };
+            MERKAVAH_HEARING = import ../../../merkavah/nix/hearing.nix { inherit pkgs; };
             MERKAVAH_SEARXNG = config.eridu.web.searxng;
             MERKAVAH_BROWSER = config.eridu.web.browser;
             MERKAVAH_COMPUTER = "/run/computer/${name}";

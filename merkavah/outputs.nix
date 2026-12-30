@@ -18,7 +18,7 @@ let
       inherit root;
       fileset = lib.fileset.unions files;
     };
-  interpreterBase = import ../nix/interpreter.nix pkgs;
+  interpreterBase = import ./nix/interpreter.nix pkgs;
   # Nothing profiles the packages under development, in any package set, or builds their HTML documentation; but the compiler keeps their
   # documentation in the interfaces (`-haddock`), which `docOf` of the interpreter reads.
   # Two at once need more memory than a small builder has: only one with much has the feature.
@@ -94,7 +94,7 @@ let
   interpreterPackages = packagesWith interpreterBase pkgs.haskell.lib.dontCheck true;
   withTests = packagesWith pkgs.haskellPackages (package: package) false;
   shared = pkgs.haskell.lib.enableSharedExecutables;
-  linker = pkgs.callPackage ../nix/linker.nix { };
+  linker = pkgs.callPackage ./nix/linker.nix { };
   interpreterWith = interpreterPackages.ghcWithPackages.override {
     installDocumentation = false;
     postBuild = ''
@@ -138,7 +138,7 @@ let
       ];
       inherit url;
     };
-  hearing = import ../nix/hearing.nix { inherit pkgs; };
+  hearing = import ./nix/hearing.nix { inherit pkgs; };
   # It finds no fonts by itself, and falls back to those named.
   resvg =
     pkgs.runCommand "resvg"

@@ -10,7 +10,7 @@ stdenv.mkDerivation {
   inherit (claude-code) version;
   dontUnpack = true;
   nativeBuildInputs = [
-    (import ./program.nix pkgs "claude-code-patch" {
+    (import ../../nix/program.nix pkgs "claude-code-patch" {
       main = ./claude-code-patch.hs;
       libraries = p: [ p.temporary ];
     })

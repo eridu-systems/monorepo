@@ -4,9 +4,9 @@
   pkgs,
 }:
 let
-  agy = pkgs.callPackage ../nix/agy.nix { };
-  claude-code-unpatched = pkgs.callPackage ../nix/claude-code.nix { };
-  claude-code = pkgs.callPackage ../nix/claude-code-patched.nix {
+  agy = pkgs.callPackage ./nix/agy.nix { };
+  claude-code-unpatched = pkgs.callPackage ./nix/claude-code.nix { };
+  claude-code = pkgs.callPackage ./nix/claude-code-patched.nix {
     claude-code = claude-code-unpatched;
   };
   hp = pkgs.haskellPackages;

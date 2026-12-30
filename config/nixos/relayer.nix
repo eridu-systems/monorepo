@@ -53,13 +53,13 @@ in
     claude = lib.mkOption {
       type = lib.types.package;
       default = relayer.packages.${system}.claude-code;
-      description = "The Claude Code CLI that relayer runs: the pinned copy, patched so that it adds no text to what the model is sent (`nix/claude-code-patch.hs` says what).";
+      description = "The Claude Code CLI that relayer runs: the pinned copy, patched so that it adds no text to what the model is sent (`relayer/nix/claude-code-patch.hs` says what).";
     };
 
     agy = lib.mkOption {
       type = lib.types.package;
       default = relayer.packages.${system}.agy;
-      description = "The Antigravity CLI that relayer runs for the Gemini models: the pinned, patched copy of `nix/agy.nix`, the version whose conversations relayer writes. Its login is the one in `/var/lib/relayer/agy` (the CLI's HOME), made as the service user.";
+      description = "The Antigravity CLI that relayer runs for the Gemini models: the pinned, patched copy of `relayer/nix/agy.nix`, the version whose conversations relayer writes. Its login is the one in `/var/lib/relayer/agy` (the CLI's HOME), made as the service user.";
     };
 
     port = lib.mkOption {

@@ -1,6 +1,6 @@
 # The Antigravity CLI that relayer runs, pinned. An update is a bump of `version`, `buildID` and `hash` (the SHA-512 in
-# https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json), with relayer's `Conversation.decodedVersion`.
-# Check it with relayer's tests, whose `AgySpec` runs this binary.
+# https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json), with `Conversation.decodedVersion`.
+# Check it with the tests, whose `AgySpec` runs this binary.
 #
 # The binary is patched (`agy-patches.hs`, which says what each patch does and fails the build when a byte it patches isn't
 # the one it expects, as in another version it won't be): the CLI gives each MCP tool call 180 seconds unless the server's
@@ -26,7 +26,7 @@ stdenv.mkDerivation rec {
   sourceRoot = ".";
   nativeBuildInputs = [
     autoPatchelfHook
-    (import ./program.nix pkgs "agy-patches" { main = ./agy-patches.hs; })
+    (import ../../nix/program.nix pkgs "agy-patches" { main = ./agy-patches.hs; })
   ];
   dontStrip = true;
   installPhase = ''

@@ -7,7 +7,7 @@
   ...
 }:
 let
-  litestream = pkgs.callPackage ../../nix/litestream.nix { };
+  litestream = pkgs.callPackage ./litestream.nix { };
   mesh = config.networking.wireguardMesh;
   me = config.networking.hostName;
   # who has the copies of whose ledgers
