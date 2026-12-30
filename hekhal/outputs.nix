@@ -29,6 +29,7 @@ let
   core = withFonts (haskell.doCheck hp.hekhal-core);
   native = tested hp.hekhal-native;
   replumb = withFonts (haskell.doCheck hp.hekhal-replumb);
+  formula = haskell.doCheck hp.hekhal-formula;
   fontsOf = pkgs.callPackage ./nix/fonts.nix { };
   fonts = fontsOf { };
   hkOf = pkgs.callPackage ./nix/hk.nix { };
@@ -58,6 +59,7 @@ in
     core-tests = core;
     native-tests = withFonts (haskell.addTestToolDepends (haskell.doCheck native) testDesktop);
     replumb-tests = replumb;
+    formula-tests = formula;
   };
   devShells.x86_64-linux.default = hp.shellFor {
     packages = _: [
@@ -67,6 +69,8 @@ in
       hp.hekhal-core
       replumb
       hp.hekhal-replumb
+      formula
+      hp.hekhal-formula
     ];
     nativeBuildInputs = [
       hp.cabal-install

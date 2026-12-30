@@ -117,6 +117,20 @@ self: super: {
           )
         )
       );
+  # LaTeX's formulas, which nothing draws yet.
+  hekhal-formula =
+    haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ]
+      (
+        haskellLib.dontHaddock (
+          haskellLib.disableLibraryProfiling (
+            haskellLib.dontCheck (
+              self.callCabal2nix "hekhal-formula" ../hekhal/formula {
+                ratex_ffi = pkgs.callPackage ../hekhal/nix/ratex.nix { };
+              }
+            )
+          )
+        )
+      );
   # The windows themselves. glslang compiles their shader into the program.
   hekhal-native = haskellLib.addBuildTool pkgs.buildPackages.glslang (
     haskellLib.appendConfigureFlags [ "--ghc-option=-Werror" "--ghc-option=-haddock" ] (

@@ -1,0 +1,192 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index efbe1a2..0f09ec5 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -49,5 +49,5 @@ serde_json = "1.0"
+ [profile.release]
+ lto = true            # Full cross-crate link-time optimization, eliminates dead code
+ codegen-units = 1     # Single codegen unit for maximum optimization
+-panic = "abort"       # Remove unwinding machinery (gimli, addr2line, miniz_oxide, regex_lite)
++panic = "unwind"      # A panic is an error of the formula, not the end of the program
+ strip = "symbols"     # Strip all symbol tables from output binaries
+diff --git a/crates/ratex-ffi/src/lib.rs b/crates/ratex-ffi/src/lib.rs
+index a78f585..ce5d6ec 100644
+--- a/crates/ratex-ffi/src/lib.rs
++++ b/crates/ratex-ffi/src/lib.rs
+@@ -355,7 +355,9 @@ unsafe fn parse_and_layout(
+         Ok(metrics) => metrics,
+         Err(message) => return err_result(&message),
+     };
+-    match do_layout(latex_str, style, color, metrics) {
++    let result = std::panic::catch_unwind(|| do_layout(latex_str, style, color, metrics))
++        .unwrap_or_else(|_| Err("panic".into()));
++    match result {
+         Ok(json) => match CString::new(json) {
+             Ok(cs) => RatexResult {
+                 data: cs.into_raw(),
+diff --git a/crates/ratex-layout/src/engine.rs b/crates/ratex-layout/src/engine.rs
+index c9c2a97..cff18c7 100644
+--- a/crates/ratex-layout/src/engine.rs
++++ b/crates/ratex-layout/src/engine.rs
+@@ -249,6 +249,20 @@ fn layout_multiline(
+ 
+ /// Lay out a single ParseNode.
+ fn layout_node(node: &ParseNode, options: &LayoutOptions) -> LayoutBox {
++    if let Some(font) = options.font {
++        // As KaTeX's makeOrd and mathsym: an atom is only of \boldsymbol's
++        // alphabet, and what isn't a letter is upright in it.
++        let font = match node {
++            ParseNode::MathOrd { .. } => Some(font),
++            ParseNode::TextOrd { .. } if font == FontId::MathBoldItalic => Some(FontId::MainBold),
++            ParseNode::TextOrd { .. } => Some(font),
++            ParseNode::Atom { .. } if font == FontId::MathBoldItalic => Some(FontId::MainBold),
++            _ => None,
++        };
++        if let Some(font) = font {
++            return layout_with_font(node, font, &options.with_font(None));
++        }
++    }
+     match node {
+         ParseNode::MathOrd { text, mode, .. } => layout_symbol(text, *mode, options),
+         ParseNode::TextOrd { text, mode, .. } => layout_symbol(text, *mode, options),
+@@ -3738,6 +3752,7 @@ fn make_text_runs(children: Vec<LayoutBox>, color: Color, inter_glyph_kern: f64)
+ 
+ /// Lay out `\text{…}` / `HBox` contents as positioned glyph runs.
+ fn layout_text(body: &[ParseNode], options: &LayoutOptions) -> LayoutBox {
++    let options = &options.with_font(None);
+     let mut children = Vec::new();
+     for node in body {
+         match node {
+@@ -4227,10 +4242,13 @@ fn layout_font(font: &str, body: &ParseNode, options: &LayoutOptions) -> LayoutB
+         _ => None,
+     };
+ 
+-    if let Some(fid) = font_id {
+-        layout_with_font(body, fid, options)
+-    } else {
+-        layout_node(body, options)
++    let name = font.trim_start_matches('\\');
++    match font_id {
++        Some(fid) if name.starts_with("text") || name == "emph" => {
++            layout_with_font(body, fid, options)
++        }
++        Some(fid) => layout_node(body, &options.with_font(Some(fid))),
++        None => layout_node(body, options),
+     }
+ }
+ 
+@@ -4613,25 +4631,8 @@ fn node_math_class(node: &ParseNode) -> Option<MathClass> {
+                 return Some(MathClass::Op);
+             }
+             ParseNode::OrdGroup { .. } => return Some(MathClass::Ord),
+-            // KaTeX genfrac.js: with delimiters (e.g. \binom) → mord; without
+-            // (e.g. \frac) → minner.
+-            ParseNode::GenFrac {
+-                left_delim,
+-                right_delim,
+-                ..
+-            } => {
+-                let has_delim = left_delim
+-                    .as_ref()
+-                    .is_some_and(|d| !d.is_empty() && d != ".")
+-                    || right_delim
+-                        .as_ref()
+-                        .is_some_and(|d| !d.is_empty() && d != ".");
+-                return Some(if has_delim {
+-                    MathClass::Ord
+-                } else {
+-                    MathClass::Inner
+-                });
+-            }
++            // As amsmath's, which are in braces; KaTeX's are inner.
++            ParseNode::GenFrac { .. } => return Some(MathClass::Ord),
+             ParseNode::Sqrt { .. } => return Some(MathClass::Ord),
+             ParseNode::SupSub { base, .. } => {
+                 if let Some(base) = base {
+diff --git a/crates/ratex-layout/src/scoped_options.rs b/crates/ratex-layout/src/scoped_options.rs
+index b91d720..45a4216 100644
+--- a/crates/ratex-layout/src/scoped_options.rs
++++ b/crates/ratex-layout/src/scoped_options.rs
+@@ -2,6 +2,7 @@
+ //! not retain caches or have to initialize implementation-specific fields.
+ use std::{cell::RefCell, collections::HashMap, ops::Deref, rc::Rc, sync::Arc};
+ 
++use ratex_font::FontId;
+ use ratex_parser::ParseNode;
+ use ratex_types::{color::Color, math_style::MathStyle};
+ 
+@@ -10,6 +11,7 @@ use crate::{FallbackGlyphMetrics, LayoutOptions};
+ #[derive(Debug, PartialEq, Eq, Hash)]
+ pub(crate) struct DelimiterKey {
+     content: String,
++    font: Option<FontId>,
+     style: MathStyle,
+     color: [u32; 4],
+     align_relation_spacing: Option<u64>,
+@@ -21,6 +23,8 @@ pub(crate) struct DelimiterKey {
+ pub(crate) struct ScopedOptions {
+     options: LayoutOptions,
+     pub(crate) fallback_glyph_metrics: Option<Arc<HashMap<char, FallbackGlyphMetrics>>>,
++    /// The math alphabet in force, such as `\mathbf`'s.
++    pub(crate) font: Option<FontId>,
+     #[cfg(test)]
+     pub(crate) disable_cache: bool,
+     delimiters: Rc<RefCell<HashMap<DelimiterKey, f64>>>,
+@@ -51,6 +55,13 @@ impl ScopedOptions {
+         }
+     }
+ 
++    pub(crate) fn with_font(&self, font: Option<FontId>) -> Self {
++        Self {
++            font,
++            ..self.clone()
++        }
++    }
++
+     pub(crate) fn with_style(&self, style: MathStyle) -> Self {
+         Self {
+             options: self.options.with_style(style),
+@@ -99,6 +110,7 @@ impl ScopedOptions {
+             explicit_size_multiplier,
+         } = &self.options;
+         DelimiterKey {
++            font: self.font,
+             content: serde_json::to_string(&(body, left, right)).expect("serializable AST"),
+             style: *style,
+             color: [color.r, color.g, color.b, color.a].map(f32::to_bits),
+diff --git a/crates/ratex-layout/src/to_display.rs b/crates/ratex-layout/src/to_display.rs
+index 682d9a8..958863e 100644
+--- a/crates/ratex-layout/src/to_display.rs
++++ b/crates/ratex-layout/src/to_display.rs
+@@ -196,7 +196,7 @@ fn emit_box(
+                     y,
+                     scale,
+                     font: font_str.clone(),
+-                    char_code: *char_code,
++                    char_code: ratex_font::katex_ttf_glyph_char(*font_id, *char_code) as u32,
+                     color: lbox.color,
+                 });
+             }
+@@ -211,7 +211,8 @@ fn emit_box(
+                         y,
+                         scale,
+                         font: font_str.clone(),
+-                        char_code: glyph.char_code,
++                        char_code: ratex_font::katex_ttf_glyph_char(glyph.font_id, glyph.char_code)
++                            as u32,
+                         color: lbox.color,
+                     });
+                 }
+diff --git a/crates/ratex-parser/src/environments.rs b/crates/ratex-parser/src/environments.rs
+index 24aa7fc..afeab6e 100644
+--- a/crates/ratex-parser/src/environments.rs
++++ b/crates/ratex-parser/src/environments.rs
+@@ -660,7 +660,7 @@ fn handle_aligned(
+                 arg_str.push_str(t);
+             }
+         }
+-        if let Ok(n) = arg_str.parse::<usize>() {
++        if let Ok(n) = arg_str.parse::<u8>().map(usize::from) {
+             num_maths = n;
+             explicit_cols = n * 2;
+         }

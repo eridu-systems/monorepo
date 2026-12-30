@@ -1,4 +1,4 @@
-packages: . core native replumb
+packages: . core native replumb formula
 -- so that one run says all that is wrong
 keep-going: True
 
@@ -16,6 +16,10 @@ package hekhal-core
   ghc-options: -Werror
 
 package hekhal-replumb
+  executable-dynamic: True
+  ghc-options: -Werror
+
+package hekhal-formula
   executable-dynamic: True
   ghc-options: -Werror
 

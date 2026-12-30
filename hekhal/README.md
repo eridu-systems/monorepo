@@ -22,6 +22,7 @@ main = hekhal (defaultHekhal <> pages (\link -> if link == "task" then Just mine
 
 - `core`: layout, cursor and motions
 - `native`: windows (SDL, Vulkan, AccessKit)
+- `formula`: LaTeX's formulas as glyphs and rules, which nothing draws yet (RaTeX)
 - `android`: the start of an Android app
 - the top directory: terminals, and the shell
 

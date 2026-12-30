@@ -1,0 +1,36 @@
+cabal-version: 3.0
+name:          hekhal-formula
+version:       0.1.0
+synopsis:      LaTeX's formulas as glyphs and rules at their places
+build-type:    Simple
+
+common language
+  default-language:   GHC2024
+  default-extensions: BlockArguments, DuplicateRecordFields, LambdaCase, NamedFieldPuns, OverloadedRecordDot, OverloadedStrings
+  ghc-options:        -Wall
+
+library
+  import:          language
+  hs-source-dirs:  src
+  exposed-modules: Hekhal.Formula
+  c-sources:       cbits/hekhal_formula.c
+  extra-libraries: ratex_ffi
+  build-depends:
+    , aeson
+    , base
+    , bytestring
+    , text
+
+test-suite formula
+  import:         language
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is:        Main.hs
+  build-depends:
+    , base
+    , hekhal-formula
+    , QuickCheck
+    , tasty
+    , tasty-hunit
+    , tasty-quickcheck
+    , text
