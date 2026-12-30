@@ -20,7 +20,7 @@ import System.Timeout (timeout)
 -- | The program, with its arguments, of the desktop that the environment is in: Wayland's, or else X11's.
 clipboardOf :: [(String, String)] -> Maybe (FilePath, [String])
 clipboardOf environment
-    | set "WAYLAND_DISPLAY" = Just ($(builtIn "wl-copy"), [])
+    | set "WAYLAND_DISPLAY" = Just ($(builtIn "wl-copy"), ["--type", "text/plain"])
     | set "DISPLAY" = Just ($(builtIn "xclip"), ["-selection", "clipboard"])
     | otherwise = Nothing
   where

@@ -7,13 +7,21 @@
   writeShellScriptBin,
 }:
 let
+  # systemd would come with it, only to start a bus that isn't there
+  bus = dbus.override { enableSystemd = false; };
   # A title bar where the desktop draws none, as GNOME and WSL don't, in cairo rather than GTK.
-  titleBars = (libdecor.override { gtk3 = null; }).overrideAttrs (old: {
-    mesonFlags = old.mesonFlags ++ [ (lib.mesonEnable "gtk" false) ];
-  });
+  titleBars =
+    (libdecor.override {
+      dbus = bus;
+      gtk3 = null;
+    }).overrideAttrs
+      (old: {
+        mesonFlags = old.mesonFlags ++ [ (lib.mesonEnable "gtk" false) ];
+      });
 in
 (sdl3.override {
   alsaSupport = false;
+  dbus = bus;
   drmSupport = false;
   ibusSupport = false;
   jackSupport = false;
@@ -30,7 +38,7 @@ in
     # they start the subsystems that are left out
     doCheck = false;
     # it opens the library by its name, for whether the desktop is dark
-    postFixup = "patchelf --add-rpath ${lib.getLib dbus}/lib $lib/lib/libSDL3.so";
+    postFixup = "patchelf --add-rpath ${lib.getLib bus}/lib $lib/lib/libSDL3.so";
     passthru = old.passthru // {
       inherit titleBars;
     };
