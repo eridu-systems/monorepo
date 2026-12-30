@@ -34,7 +34,7 @@ import System.Timeout (timeout)
 -- | The names that lead to an output of the flake.
 type Path = [Text]
 
-data Output = Output {path :: Path, derivation :: Text, output :: Text}
+data Output = Output {path :: Path, derivation :: Text}
 
 newtype Metadata = Metadata {url :: Text}
     deriving (Generic)
@@ -115,7 +115,7 @@ evaluated :: Text
 evaluated =
     "outputs: builtins.foldl' (_: path:\n\
     \  let output = builtins.foldl' (value: name: value.${name}) outputs path;\n\
-    \  in builtins.trace \"flake-check ${output.drvPath} ${output.outPath}\" null) null"
+    \  in builtins.trace \"flake-check ${output.drvPath}\" null) null"
 
 ofOutputs :: Settings -> Text -> Aeson.Value -> [String]
 ofOutputs settings function argument = ["eval", "--json", "--expr", Text.unpack ("(" <> function <> ") (builtins.getFlake " <> json settings.url <> ").outputs (builtins.fromJSON " <> json (json argument) <> ")")]
@@ -158,13 +158,13 @@ evaluate settings paths = do
     withCreateProcess command \_ _ from process -> withAsync (watch process) \_ -> do
         traverse_
             ( `eachLine`
-                \line -> case Text.words <$> Text.stripPrefix "trace: flake-check " line of
-                    Just [derivation, output] -> modifyIORef' done ((derivation, output) :)
+                \line -> case Text.stripPrefix "trace: flake-check " line of
+                    Just derivation -> modifyIORef' done (derivation :)
                     _ -> say line
             )
             from
         void (waitForProcess process)
-    outputs <- zipWith (\path (derivation, output) -> Output{..}) paths . reverse <$> readIORef done
+    outputs <- zipWith Output paths . reverse <$> readIORef done
     tooLarge <- readIORef over
     case drop (length outputs) paths of
         path : later | null outputs || not tooLarge -> do
@@ -214,11 +214,11 @@ build settings broken outputs = do
     if ended == Just ExitSuccess
         then pure True
         else do
-            traverse_ (\it -> isThere it.output >>= \there -> unless there (sayFailed "build" it.path)) outputs
+            traverse_ (\it -> isThere it.derivation >>= \there -> unless there (sayFailed "build" it.path)) outputs
             pure False
   where
     command = (proc settings.nix ["build", "--stdin", "--no-link", "--keep-going", "--print-build-logs"]){std_in = CreatePipe, std_err = CreatePipe}
-    isThere path = (\(code, _, _) -> code == ExitSuccess) <$> readProcessWithExitCode settings.nix ["path-info", Text.unpack path] ""
+    isThere derivation = (\(code, _, _) -> code == ExitSuccess) <$> readProcessWithExitCode settings.nix ["path-info", Text.unpack derivation <> "^*"] ""
     cannotBuild line = case Text.breakOn "Cannot build '" line of
         (_, found) | (path, end) <- Text.breakOn "'" (Text.drop 14 found), not (Text.null end) -> Just path
         _ -> Nothing
