@@ -19,12 +19,12 @@ import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import Data.UUID qualified as UUID
 import Network.HTTP.Client qualified as HTTP
-import Relayer.OpenAI.API qualified as API
 import Relayer.ChatGPT.Login qualified as Login
-import Relayer.OpenAI.Responses.Request qualified as Request
-import Relayer.OpenAI.Responses.Response qualified as Response
 import Relayer.Messages qualified as Messages
 import Relayer.Messages.Event qualified as Event
+import Relayer.OpenAI.API qualified as API
+import Relayer.OpenAI.Responses.Request qualified as Request
+import Relayer.OpenAI.Responses.Response qualified as Response
 import Relayer.Prefix qualified as Prefix
 import Relayer.Session qualified as Session
 

@@ -89,9 +89,13 @@ application server request respond = case (Wai.requestMethod request, Wai.pathIn
         respond (json (listOf (Set.toList (Set.unions names))))
     ("GET", ["v1", "models", model]) | allowed -> do
         serving <- candidates server model >>= Monad.filterM (Account.available . (.account))
-        named <- traverse (\Candidate{account} -> case account of
-            Account{live = Subscription{}} -> pure False
-            _ -> Set.member model <$> Account.names server.manager account) serving
+        named <-
+            traverse
+                ( \Candidate{account} -> case account of
+                    Account{live = Subscription{}} -> pure False
+                    _ -> Set.member model <$> Account.names server.manager account
+                )
+                serving
         case [(login, baseURL) | Candidate{account = Account{live = Plan{login, baseURL}}} <- serving] of
             (login, baseURL) : _ -> ChatGPT.model server.manager baseURL login model >>= respond . either refusal json
             [] | or named -> respond (json (modelOf model))
@@ -104,7 +108,7 @@ application server request respond = case (Wai.requestMethod request, Wai.pathIn
     _ -> respond (failure HTTP.status404 "not_found_error" "no such endpoint")
   where
     allowed = authorised server.configuration request
-    json :: Aeson.ToJSON a => a -> Wai.Response
+    json :: (Aeson.ToJSON a) => a -> Wai.Response
     json = Wai.responseLBS HTTP.status200 [(HTTP.hContentType, "application/json")] . Aeson.encode
     answering dialect
         | not allowed = refusing HTTP.status401 "authentication_error" "invalid x-api-key"
@@ -169,16 +173,17 @@ candidates server model = Maybe.catMaybes <$> traverse (\account -> fmap (Candid
 
 -- | Accounts are tried in order of cache, then room. Relayer enforces no limit: an account with no room left is tried last, not skipped. One without its login is skipped, and is no part of the pool.
 route :: Server -> Asked -> IO Wai.ResponseReceived
-route server asked = serving >>= \case
-    [] -> respond (failure HTTP.status404 "not_found_error" ("no account serves the model " <> request.model))
-    found ->
-        Monad.filterM (Account.available . (.account)) found >>= \case
-            [] -> respond (failure HTTP.status502 "api_error" ("no account that serves the model " <> request.model <> " has its login"))
-            loggedIn -> case filter (maybe True (>= estimate) . (.facts.contextWindow)) loggedIn of
-                [] -> respond (failure HTTP.status400 "invalid_request_error" ("prompt is too long: about " <> Text.pack (show estimate) <> " tokens, more than the context window of every account that serves " <> request.model))
-                fitting -> do
-                    ranked <- traverse rank fitting
-                    try fitting (snd <$> List.sortBy (Ord.comparing (Ord.Down . fst)) ranked)
+route server asked =
+    serving >>= \case
+        [] -> respond (failure HTTP.status404 "not_found_error" ("no account serves the model " <> request.model))
+        found ->
+            Monad.filterM (Account.available . (.account)) found >>= \case
+                [] -> respond (failure HTTP.status502 "api_error" ("no account that serves the model " <> request.model <> " has its login"))
+                loggedIn -> case filter (maybe True (>= estimate) . (.facts.contextWindow)) loggedIn of
+                    [] -> respond (failure HTTP.status400 "invalid_request_error" ("prompt is too long: about " <> Text.pack (show estimate) <> " tokens, more than the context window of every account that serves " <> request.model))
+                    fitting -> do
+                        ranked <- traverse rank fitting
+                        try fitting (snd <$> List.sortBy (Ord.comparing (Ord.Down . fst)) ranked)
   where
     request = asked.request
     respond = asked.translated
@@ -422,10 +427,11 @@ fitted dialect facts request body = case Aeson.decodeStrict body of
     Just object | let changed = change object, changed /= object -> ByteString.Lazy.toStrict (Aeson.encode changed)
     _ -> body
   where
-    change = maybe id (Aeson.KeyMap.insert "model" . Aeson.String) facts.slug . case dialect of
-        Messages -> limited . formatless . own
-        ChatCompletions | request.stream -> \object -> Aeson.KeyMap.insert "stream_options" (Aeson.Object (Aeson.KeyMap.insert "include_usage" (Aeson.Bool True) (Maybe.fromMaybe mempty (Aeson.KeyMap.lookup "stream_options" object >>= objectOf)))) object
-        _ -> id
+    change =
+        maybe id (Aeson.KeyMap.insert "model" . Aeson.String) facts.slug . case dialect of
+            Messages -> limited . formatless . own
+            ChatCompletions | request.stream -> \object -> Aeson.KeyMap.insert "stream_options" (Aeson.Object (Aeson.KeyMap.insert "include_usage" (Aeson.Bool True) (Maybe.fromMaybe mempty (Aeson.KeyMap.lookup "stream_options" object >>= objectOf)))) object
+            _ -> id
     limited
         | Maybe.isNothing request.maxTokens = Aeson.KeyMap.insert "max_tokens" (Aeson.toJSON (Maybe.fromMaybe 32000 facts.maxOutput))
         | otherwise = id

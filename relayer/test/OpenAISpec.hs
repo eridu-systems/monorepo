@@ -166,7 +166,7 @@ anyOverAny = do
                 (last events ! "type", last events ! "response" ! "status") @?= ("response.completed", "completed")
             _ -> do
                 mconcat [text | event <- events, choice <- items (event ! "choices"), Aeson.String text <- [choice ! "delta" ! "content"]] @?= "ok"
-                [reason | event <- events, choice <- items (event ! "choices"), let reason = choice ! "finish_reason", reason /= Aeson.Null] @?= ["stop"]
+                [reason | event <- events, choice <- items (event ! "choices"), let { reason = choice ! "finish_reason" }, reason /= Aeson.Null] @?= ["stop"]
 
 translated :: IO ()
 translated = do
