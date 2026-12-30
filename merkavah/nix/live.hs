@@ -32,7 +32,7 @@ import System.Timeout (timeout)
 main :: IO ()
 main =
     getArgs >>= \case
-        [name, file, "agent"] -> setEnv "MERKAVAH_LEDGER" file >> Replumb.tool "import Merkavah.Here" ["reply"] >>= \haskell -> merkavah (withForks (trial haskell (Text.pack name)) "trial")
+        [name, file, "agent"] -> setEnv "MERKAVAH_LEDGER" file >> Replumb.tool "import Merkavah.Calls\nimport Merkavah.Fork (fork)\nimport Merkavah.Talk\nimport Merkavah.Web" ["reply", "tell", "fork"] >>= \haskell -> merkavah (withForks (trial haskell (Text.pack name)) "trial")
         [name, file, "short"] -> trying name file [calculation, interruptedCall]
         [name, file] -> trying name file [calculation, interruptedCall, interruptedAnswer, aside, fullContext, forking]
         _ -> ioError (userError "usage: merkavah-live MODEL LEDGER [short]")

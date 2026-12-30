@@ -14,11 +14,12 @@ import Data.Foldable (for_)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Merkavah.Agent (onBranch)
-import Merkavah.Here (here)
 import Merkavah.MCP.Call
 import Merkavah.MCP.Content (Content (..))
 import Merkavah.MCP.Module (moduleName)
 import Merkavah.MCP.Server (moduleOn, waitingOn)
+import Merkavah.Me (asMe)
+import Merkavah.Session (current)
 import Replumb.Files (filesFrom)
 import Replumb.Haskell (Name (..), Namespace (Modules))
 import Replumb.Introspection (load, runInput, unscope)
@@ -29,7 +30,7 @@ useServer :: Text -> IO ()
 useServer name = do
     -- the header runs without an agent too, for the prompt's documentation
     isAgent <- isJust <$> variable "MERKAVAH_BRANCH"
-    found <- if isAgent then here \ledger own -> onBranch ledger own (moduleOn name) else pure []
+    found <- if isAgent then current >>= \me -> asMe me \ledger own -> onBranch ledger own (moduleOn name) else pure []
     for_ found \path -> do
         load (filesFrom (pure [path]))
         unscope (Name (Just Modules) (moduleName name))
@@ -38,6 +39,6 @@ useServer name = do
 -- | Ends the login at the server of this name, given the address that the browser was sent to, whether or not it found a page there.
 login :: Text -> Text -> IO ()
 login name address =
-    here (\ledger own -> onBranch ledger own (waitingOn name)) >>= \case
+    current >>= (`asMe` \ledger own -> onBranch ledger own (waitingOn name)) >>= \case
         server : _ -> void (ask server (Login address))
         [] -> throwIO (Failed (name <> " wants no login"))

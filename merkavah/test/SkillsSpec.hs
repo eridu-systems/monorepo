@@ -22,5 +22,5 @@ tests =
             createDirectory (directory </> "empty")
             Text.IO.writeFile (directory </> "README.md") "Skills."
             lines' <- drop 2 . Text.lines <$> Skills.listing directory
-            lines' @?= ["- `readSkill " <> Text.show (directory </> name) <> "`" <> said | (name, said) <- [("brewing", ": Beer: read it before you brew."), ("counting", ""), ("weaving", ": How to weave: the loom, and the wool.")]]
+            lines' @?= ["- `readSkill me " <> Text.show (directory </> name) <> "`" <> said | (name, said) <- [("brewing", ": Beer: read it before you brew."), ("counting", ""), ("weaving", ": How to weave: the loom, and the wool.")]]
         ]

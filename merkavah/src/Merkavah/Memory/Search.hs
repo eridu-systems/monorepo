@@ -1,13 +1,13 @@
--- | Finds what was said, read and done on a branch, and its memories, by their words.
+-- | Looks things up in the agent's own past, by their words: what was said, read and done on its branch, and its memories.
 --
 -- The index is a file in the user's cache, one for a branch and its forks. Each search first takes in what came since the last one, so nothing keeps it up, and it can be deleted at any time.
 --
--- Meant to be imported qualified, as @Search@.
-module Merkavah.Memory.Search (Hit (..), Around (..), search, latest, around) where
+-- Meant to be imported qualified, as @Memory@.
+module Merkavah.Memory.Search (search, latest, around, wrote, Hit (..), Around (..)) where
 
 import Codec.Serialise (Serialise)
 import Control.Applicative ((<|>))
-import Control.Monad (foldM, forM, forM_, join, unless, when)
+import Control.Monad (foldM, forM, forM_, join, unless, void, when)
 import Data.Aeson (ToJSON (..), decodeStrictText)
 import Data.Aeson.Text (encodeToLazyText)
 import Data.Char (isAlphaNum, isSpace)
@@ -23,7 +23,8 @@ import Database.SQLite.Simple qualified as SQLite
 import GHC.Generics (Generic)
 import Kushim (Entry (..), Ledger, Mark (..), Mode (..), Ref (..), Transaction)
 import Kushim qualified
-import Merkavah.Event (known)
+import Merkavah.Event (known, newEvent)
+import Merkavah.Me (Me, asMe)
 import Merkavah.Memory.Passage
 import Merkavah.Moment (Moment, instant)
 import Merkavah.View qualified as View
@@ -38,9 +39,9 @@ data Hit = Hit {name, header, excerpt, text :: Text}
 data Around = Around {before :: [Hit], event :: Hit, after :: [Hit], namesakes :: [Hit]}
     deriving (Eq, Show, Generic, Serialise)
 
--- | The ten that fit the query best, where what somebody said comes a little before what the agent worked out for itself.
-search :: Ledger -> Mark -> Text -> IO [Hit]
-search ledger branch query = concat <$> withIndex ledger branch (found query ("CASE WHEN " <> working <> " THEN words.rank * 0.85 ELSE words.rank END"))
+-- | The ten that fit best. All the words have to be there; @"a phrase"@, @tari*@ and @OR@ work, and all else is text: @rye-tariff@ is a word. What an event's first line says counts too, such as its name, its day and who said it: @Memory.search me "by=enki tariff 2026-12"@.
+search :: Me -> Text -> IO [Hit]
+search me query = asMe me \ledger branch -> concat <$> withIndex ledger branch (found query ("CASE WHEN " <> working <> " THEN words.rank * 0.85 ELSE words.rank END"))
 
 -- | The agent's own working: the calls it made, what they answered, and its thoughts. A search is for what was said more often than for the working that surrounded it, and the working is the greater part of a ledger, so it is ranked as though it fitted a little less well. Anything else, a message or a memory or an alarm, is left as it is.
 --
@@ -48,13 +49,21 @@ search ledger branch query = concat <$> withIndex ledger branch (found query ("C
 working :: SQLite.Query
 working = "(" <> mconcat (intersperse " OR " ["words.header GLOB '" <> kind <> " *'" | kind <- ["call", "result", "called", "answered", "thought"]]) <> ")"
 
--- | The ten newest that fit the query, newest first.
-latest :: Ledger -> Mark -> Text -> IO [Hit]
-latest ledger branch query = concat <$> withIndex ledger branch (found query "at DESC, id DESC")
+-- | The ten newest that fit, newest first.
+latest :: Me -> Text -> IO [Hit]
+latest me query = asMe me \ledger branch -> concat <$> withIndex ledger branch (found query "at DESC, id DESC")
 
--- | The event of the name, if there is one, with the five before and after it. Two names are the same if the one goes on where the other ends: @lusab@ and @lusab-dofip@. The name whole comes before one that only goes on from it, and then the newest: a name from Merkavah 2 is whole and five letters, and would otherwise lose to any later event whose own name begins with the same five.
-around :: Ledger -> Mark -> Text -> IO (Maybe Around)
-around ledger branch name =
+-- | The event of this name, whole, with the five before and after it in short. Where several have the name it is the newest, and the others are listed after it with their longer names.
+around :: Me -> Text -> IO Around
+around me name = asMe me \ledger branch -> aroundIn ledger branch name >>= maybe (ioError (userError ("nothing here has the name " <> Text.unpack name))) pure
+
+-- | Writes something down that you want to come back to, which 'search' finds.
+wrote :: Me -> Text -> IO ()
+wrote me text = asMe me \ledger branch -> void (Kushim.transact ledger (Kushim.extend branch (newEvent "wrote" [] text)))
+
+-- | Two names are the same if the one goes on where the other ends: @lusab@ and @lusab-dofip@. The name whole comes before one that only goes on from it, and then the newest: a name from Merkavah 2 is whole and five letters, and would otherwise lose to any later event whose own name begins with the same five.
+aroundIn :: Ledger -> Mark -> Text -> IO (Maybe Around)
+aroundIn ledger branch name =
     join <$> withIndex ledger branch \index -> do
         -- shortest first is the name whole before ones that go on from it, which is all the condition lets through
         named <- places index "names JOIN passages USING (id)" "(names.name = ? OR names.name > ? AND names.name < ?)" (map SQLite.SQLText [own, own <> "-", own <> "."]) "length(names.name), at DESC, id DESC"

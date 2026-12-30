@@ -8,7 +8,7 @@ import Merkavah.Run (tell)
 
 main :: IO ()
 main = do
-    haskell <- Replumb.tool "import Merkavah.Here\nimport Merkavah.Here.Channel qualified as Channel\nimport Merkavah.Memory qualified as Memory\nboard = Channel.ledgerOf \"board\"" ["reply", "nonsense"]
+    haskell <- Replumb.tool "import Merkavah.Channel qualified as Channel\nimport Merkavah.Memory.Search qualified as Memory\nimport Merkavah.Talk\nimport Merkavah.Web\nboard = Channel.ledgerOf \"board\"" ["reply", "nonsense"]
     merkavah (tester haskell "tester" <> Agent \ledger -> tell ledger "tester" "the check" "Go.")
 
 tester :: Tool -> Mark -> Agent

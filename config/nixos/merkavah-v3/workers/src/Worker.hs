@@ -17,7 +17,7 @@ import Merkavah.Tool (unfinished)
 
 data Outcome
     = Said Text
-    | -- | It asked this ('Merkavah.Here.ask') since it was last told something, or it can't go on by itself.
+    | -- | It asked this ('Merkavah.Talk.ask') since it was last told something, or it can't go on by itself.
       Asked Text
     deriving (Eq, Show)
 

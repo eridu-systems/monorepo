@@ -11,7 +11,7 @@ import System.Environment (getEnv)
 
 main :: IO ()
 main = do
-    haskell <- Replumb.tool "import Merkavah.Here\nimport Merkavah.MCP.Session\nuseServer \"barn\" -- the goats" ["useServer"]
+    haskell <- Replumb.tool "import Merkavah.Talk\nimport Merkavah.MCP.Session\nuseServer \"barn\" -- the goats" ["useServer"]
     barn <- getEnv "BARN"
     merkavah (tester haskell barn "tester" <> Agent \ledger -> tell ledger "tester" "the check" "Go.")
 

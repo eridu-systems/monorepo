@@ -28,7 +28,7 @@ main = do
             case (length results, killed) of
                 (0, _) -> call "jars <- pure (41 :: Int)\npage <- fetch \"http://127.0.0.1:8398/page\"\nputStrLn \"counted\""
                 (1, 0) -> writeIORef kills 1 >> restart killSession >> pure Say
-                (1, _) -> call "[sh|echo $MERKAVAH_BRANCH|]\n(jars +) . length . take 1 <$> Memory.search \"go by=the\"\npage\nmore it\nboard == Channel.ledgerOf \"board\""
+                (1, _) -> call "[sh|echo $MERKAVAH_BRANCH|]\n(jars +) . length . take 1 <$> Memory.search me \"go by=the\"\npage\nmore it\nboard == Channel.ledgerOf \"board\""
                 (2, _) -> do
                     unless (killed == 2) (writeIORef kills 2 >> void (forkIO (threadDelay 2_000_000 >> restart (pure ()))))
                     call "import Control.Concurrent\nthreadDelay 6000000\nputStrLn (\"sle\" <> \"pt\")"

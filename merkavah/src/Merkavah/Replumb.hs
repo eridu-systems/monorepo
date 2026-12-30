@@ -31,10 +31,10 @@ import Merkavah.Inference qualified as Inference
 import Merkavah.Picture (stored)
 import Merkavah.Replumb.Kept (Kept (..))
 import Merkavah.Replumb.Kept qualified as Kept
-import Merkavah.Run (ledgerPath)
+import Merkavah.Run (ledgerPath, ownBranch)
 import Merkavah.Tool (Answer (..), Calls (..), Tool (..))
 import Merkavah.Word (word)
-import Replumb.Client (Change (..), Code (..), Display (..), Session (..), Statement (..), finished, hashOf, hashToText, isNothingNew, plain, valuesIn)
+import Replumb.Client (Change (..), Code (..), Content (..), Definition (..), Display (..), Session (..), Snapshot (..), Statement (..), finished, hashOf, hashToText, isNothingNew, plain, valuesIn)
 import Replumb.Client qualified as Replumb
 import Replumb.Remote (Home (..), at, replumb)
 import Replumb.Remote qualified as Remote
@@ -44,7 +44,7 @@ import System.FilePath ((<.>), (</>))
 import System.IO (hPutStrLn, stderr)
 import System.Posix.Process (getProcessID)
 
--- | Runs Haskell in a session of the user's process of the program @$MERKAVAH_SESSION@ (@replumb@), which is started if there is none and goes on without the agent. Its statements know the agent that they are of ("Merkavah.Here").
+-- | Runs Haskell in a session of the user's process of the program @$MERKAVAH_SESSION@ (@replumb@), which is started if there is none and goes on without the agent. Its statements have the agent that they are of as @me@ ("Merkavah.Me"), which in a fork is the fork.
 --
 -- The session begins with the header: imports and definitions, as a statement has them. It runs again when it has changed. The names are what the model is told of: its description has what `docOf` shows of them. What is wrong with the header or a name is there instead, so that an agent can mend its own.
 tool :: Text -> [Text] -> IO Tool
@@ -53,9 +53,9 @@ tool header names = do
     pure
         Tool
             { name = "haskell"
-            , description = Text.intercalate "\n\n" ("Runs Haskell in your session, as GHCi would: expressions, bindings, declarations and imports, several in a row if you like. What you define or bind stays, and data and definitions outlast a restart of your program; a handle or an IORef doesn't, and then says so. Heavy loops go in a statement that is a whole module (`module Render where …`), which is compiled to optimised machine code, a hundred times faster; it sees its own imports, not what you bound. `[sh|git log --oneline -5|]` is a shell script, and #{e} in it puts in a value as one word. Code that takes more than a minute goes on beside you, or at once with `later`, and its answer reaches you when it is there, so never sleep or poll. You see what the code prints and the value of each expression; an error stops the rest, and no output means that it worked." : "Files: `view \"src/A.hs\"`, and `edit`, `write`, `grep`, `ls`, `cd` (`docOf \"Replumb.Files\"`). Look other things up with `docOf \"name\"`, `typeOf` and `hoogle` rather than guess." : ("The session began with:\n\n" <> header) : [documentation | not (null names)])
+            , description = Text.intercalate "\n\n" ("Runs Haskell in your session, as GHCi would: expressions, bindings, declarations and imports, several in a row if you like. What you define or bind stays, and data and definitions outlast a restart of your program; a handle or an IORef doesn't, and then says so. Heavy loops go in a statement that is a whole module (`module Render where …`), which is compiled to optimised machine code, a hundred times faster; it sees its own imports, not what you bound. `[sh|git log --oneline -5|]` is a shell script, and #{e} in it puts in a value as one word. Code that takes more than a minute goes on beside you, or at once with `later`, and its answer reaches you when it is there, so never sleep or poll. You see what the code prints and the value of each expression; an error stops the rest, and no output means that it worked." : "Files: `view \"src/A.hs\"`, and `edit`, `write`, `grep`, `ls`, `cd` (`docOf \"Replumb.Files\"`). Look other things up with `docOf \"name\"`, `typeOf` and `hoogle` rather than guess." : ("`me` is you, for what you do in your own name. The session began with:\n\n" <> header) : [documentation | not (null names)])
             , schema = Aeson.object ["type" .= ("object" :: Text), "properties" .= Aeson.object ["code" .= Aeson.object ["type" .= ("string" :: Text)], "later" .= Aeson.object ["type" .= ("boolean" :: Text), "description" .= ("Go on at once, and get the answer later: for what you know takes long, such as a build." :: Text)]], "required" .= ["code" :: Text]]
-            , whileRunning = \ref -> "Still running. You'll get its answer later; `stopCall \"" <> word ref <> "\"` ends it."
+            , whileRunning = \ref -> "Still running. You'll get its answer later; `stopCall me \"" <> word ref <> "\"` ends it."
             , opened = withSession header
             }
 
@@ -67,11 +67,36 @@ documented header names = do
     program <- getEnv "MERKAVAH_SESSION"
     socket <- socketOf program keys
     home <- Home <$> getCurrentDirectory <*> (Map.fromList <$> getEnvironment)
+    own <- binding <$> ledgerPath <*> ownBranch
     Remote.withSession (replumb socket [program] keys) ("documentation:" <> Text.show process) home (\_ -> pure Nothing) Replumb.empty \session -> flip finally session.end do
         let run statement text = (session.start statement Code{text, bindings = []} >>= finished) >>= uncurry (answerOf (pure . Inference.inWords))
-        begun <- run "header" header
+        begun <- run "header" (Text.unlines [sessionImport, own] <> header)
         answer <- if begun.failed then pure begun else run "names" (Text.unlines ["docOf " <> Text.show name | name <- names])
         pure answer.output
+
+-- | What a session has before its header.
+sessionImport :: Text
+sessionImport = "import Merkavah.Session qualified"
+
+-- | The definition of @me@ in the session of the branch.
+binding :: FilePath -> Mark -> Text
+binding ledger branch = Text.unwords [bindingStart, Text.show ledger, Text.show branch.name]
+
+bindingStart :: Text
+bindingStart = "me = Merkavah.Session.agent"
+
+-- | The snapshot with this for each definition of @me@ in it. What a fork's original defined has the original's, by its hash, and would speak as the original.
+owned :: Text -> Snapshot -> Snapshot
+owned own Snapshot{definitions, ..} = Snapshot{definitions = Map.map (owning own) definitions, ..}
+
+owning :: Text -> Definition -> Definition
+owning own definition@Definition{..} = case content of
+    Written text | bindingStart `Text.isPrefixOf` text -> Definition{content = Written own, ..}
+    _ -> definition
+
+-- | The modules that the header imports.
+importsOf :: Text -> [Text]
+importsOf header = [name | line <- Text.lines header, "import" : rest <- [Text.words line], name : _ <- [filter (/= "qualified") rest]]
 
 ownKeys :: IO KeyPair
 ownKeys = userDirectory >>= loadKeyPair . (</> "identity")
@@ -107,11 +132,13 @@ withSession header ledger branch@Mark{name = branchName} action = do
     kept <- fromMaybe Kept{snapshot = Replumb.empty, values = mempty} . getFirst <$> onBranch ledger branch (First . Just <$> Kept.kept)
     opened <- onBranch ledger branch (Kushim.query (ofKind ".session-opened"))
     values <- newTVarIO kept.values
-    let fetch hash = Map.lookup hash <$> readTVarIO values >>= maybe (pure Nothing) (Kept.readValue ledger hash)
+    let own = binding path branch
+        whole = sessionImport <> "\n" <> header
+        fetch hash = Map.lookup hash <$> readTVarIO values >>= maybe (pure Nothing) (Kept.readValue ledger hash)
         sockets = nub [Text.unpack entry.event.text | entry <- reverse opened]
         home = Home{directory, environment = Map.fromList [("MERKAVAH_LEDGER", path), ("MERKAVAH_BRANCH", Text.unpack branchName)] <> Map.fromList inherited}
         within :: Remote.Daemon -> (Session -> IO b) -> IO b
-        within daemon = Remote.withSession daemon (Text.pack path <> ":" <> branchName) home fetch kept.snapshot
+        within daemon = Remote.withSession daemon (Text.pack path <> ":" <> branchName) home fetch (owned own kept.snapshot)
         -- A process of the program as it was before an update has the calls that were running then.
         elsewhere name = \case
             [] -> pure Nothing
@@ -137,13 +164,15 @@ withSession header ledger branch@Mark{name = branchName} action = do
                     -- A statement that ended just now has yet to say where its values are.
                     when (valuesIn snapshot `Set.isSubsetOf` Map.keysSet known) (void (Kushim.transact ledger (Kept.keepWhole branch Kept{snapshot, values = known})))
         before <- onBranch ledger branch (map (.event.text) <$> Kushim.query (Kushim.newest 1 (ofKind ".session-began")))
-        unless (before == [header]) do
-            statement <- session.start "start" Code{text = header, bindings = []}
+        unless (before == [whole]) do
+            -- the names of what an earlier header imported may be another module's now
+            let leaving = ["Merkavah.Session.leave " <> Text.show (importsOf earlier) <> "\nimport Replumb\nimport Replumb.Introspection\n" <> sessionImport | earlier <- before]
+            statement <- session.start "start" Code{text = Text.unlines (sessionImport : leaving <> [own]) <> header, bindings = []}
             answer <- settled "start" statement
             statement.forget
             if answer.failed
                 then hPutStrLn stderr (Text.unpack ("the session's header failed: " <> answer.output))
-                else Kushim.transact ledger (Kushim.extend branch (Kept.header answer.fields header)) >>= learned
+                else Kushim.transact ledger (Kushim.extend branch (Kept.header answer.fields whole)) >>= learned
         action
             Calls
                 { run = \ref arguments -> case Aeson.Types.parseEither (Aeson.withObject "arguments" (.: "code")) arguments of

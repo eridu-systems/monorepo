@@ -2,7 +2,7 @@
 --
 -- > main :: IO ()
 -- > main = do
--- >     haskell <- Replumb.tool "import Merkavah.Here" ["reply", "setAlarm"]
+-- >     haskell <- Replumb.tool "import Merkavah.Talk\nimport Merkavah.Web" ["reply", "search"]
 -- >     merkavah (withForks (nammu haskell) "nammu")
 -- >
 -- > nammu :: Tool -> Mark -> Agent

@@ -33,8 +33,8 @@ import Kushim qualified
 import Merkavah
 import Merkavah.Agent (awaitOn)
 import Merkavah.Alarm qualified as Alarm
-import Merkavah.Channel qualified as Channel
-import Merkavah.Discord qualified as Discord
+import Merkavah.Channel.Internal qualified as Channel
+import Merkavah.Discord.Internal qualified as Discord
 import Merkavah.Event hiding (asked, ended, running)
 import Merkavah.Feed qualified as Feed
 import Merkavah.Feed.Talk qualified as Talk
@@ -42,6 +42,7 @@ import Merkavah.Inference qualified as Inference
 import Merkavah.Inference.Metadata (CachePricing (..))
 import Merkavah.KeepWarm (keepWarmAt, worthwhile)
 import Merkavah.Listening qualified as Listening
+import Merkavah.Me (meOn)
 import Merkavah.Memory.Folding qualified as Folding
 import Merkavah.Moment (Moment (..), instant, now)
 import Merkavah.Moment qualified as Moment
@@ -329,10 +330,10 @@ tests =
         , testCase "alarms ring once, in the order they are due, and not once they are cancelled" $
             withLedger \ledger -> do
                 time <- getCurrentTime
-                Alarm.set ledger "nammu" "late" (addUTCTime -3600 time) "It's late."
-                Alarm.set ledger "nammu" "tea" (addUTCTime 1 time) "Tea."
-                Alarm.set ledger "nammu" "never" (addUTCTime 0.5 time) "Never."
-                Alarm.cancel ledger "nammu" "never"
+                Alarm.set (meOn ledger "nammu") "late" (addUTCTime -3600 time) "It's late."
+                Alarm.set (meOn ledger "nammu") "tea" (addUTCTime 1 time) "Tea."
+                Alarm.set (meOn ledger "nammu") "never" (addUTCTime 0.5 time) "Never."
+                Alarm.cancel (meOn ledger "nammu") "never"
                 running ledger (Alarm.ringing <> Alarm.ringing) do
                     threadDelay 2_000_000
                     map (.event.text) <$> onLedger ledger "nammu" (Kushim.query (ofKind "alarm")) >>= (@?= ["It's late.", "Tea."])

@@ -1,5 +1,5 @@
--- | Forks that are asked for on the branch, which the agent makes itself.
-module Merkavah.Fork (forkAsked, forking, unanswered, nameOf) where
+-- | Forks: those that an agent makes by a statement, and those that are asked for on its branch.
+module Merkavah.Fork (fork, endFork, forkAsked, forking, unanswered, nameOf) where
 
 import Control.Applicative ((<|>))
 import Control.Monad (unless, void)
@@ -10,9 +10,19 @@ import Kushim (Entry (..), Event (..), Mark (..), Ref (..), SQLData (SQLText), T
 import Kushim qualified
 import Merkavah.Agent
 import Merkavah.Event
+import Merkavah.Me (Me, asMe)
 import Merkavah.Moment (Moment)
 import Merkavah.Run (forkTold)
+import Merkavah.Run qualified as Run
 import Merkavah.Word (word)
+
+-- | A copy of the agent as it is now, on a branch of this name, which is told the text and runs beside it. It answers with @tell@.
+fork :: Me -> Mark -> Text -> IO ()
+fork me name task = asMe me \ledger own -> Run.fork ledger own Nothing name task
+
+-- | Stops a fork. Its branch stays.
+endFork :: Me -> Mark -> IO ()
+endFork me name = asMe me \ledger _ -> Run.end ledger name
 
 -- | Somebody wants a fork of the branch from this event of it, and tells it this. Its name is 'nameOf' the question.
 forkAsked :: Text -> Moment -> Ref -> Text -> Event

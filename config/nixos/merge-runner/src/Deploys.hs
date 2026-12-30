@@ -25,9 +25,10 @@ import Kushim (Entry (..), Event (..), Ledger, Mark (..))
 import Kushim qualified
 import Merkavah.Agent (onBranch)
 import Merkavah.Event
-import Merkavah.Here (here)
+import Merkavah.Me (Me (..))
 import Merkavah.Moment (Moment, now, shown)
 import Merkavah.Run (withOwnLedger)
+import Merkavah.Session (current)
 
 branch :: Mark
 branch = "deploys"
@@ -117,4 +118,4 @@ say kind text = onRunner \own ledger -> do
     () <$ Kushim.transact ledger (Kushim.extend branch (newEvent kind (("by", own) : timed at) text))
 
 onRunner :: (Text -> Ledger -> IO a) -> IO a
-onRunner action = here \_ own -> withOwnLedger "@merge-runner" (action own.name)
+onRunner action = current >>= \me -> withOwnLedger "@merge-runner" (action me.branch.name)

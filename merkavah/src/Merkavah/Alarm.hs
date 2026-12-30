@@ -15,6 +15,7 @@ import Kushim (Entry (..), Event (..), Ledger, Mark, Mode (..), Ref, Transaction
 import Kushim qualified
 import Merkavah.Agent
 import Merkavah.Event
+import Merkavah.Me (Me, asMe)
 import Merkavah.Moment (Moment (..), exactly, fromExactly, instant, now, shown, sleepUntil)
 import Merkavah.WallClock (nextAt)
 
@@ -53,14 +54,14 @@ onDays isDay time name text branch = Agent \ledger -> do
         due' <- Moment <$> utcToLocalZonedTime due
         whileAt ledger branch end (sleepUntil due >> ring ledger branch end Alarm{name, due = due', text})
 
--- | Sets an alarm.
-set :: Ledger -> Mark -> Text -> UTCTime -> Text -> IO ()
-set ledger branch name time text = do
+-- | Wakes the agent at the time with the text, once: @set me "goats" tomorrow "feed them"@. Another alarm of the name is replaced.
+set :: Me -> Text -> UTCTime -> Text -> IO ()
+set me name time text = asMe me \ledger own -> do
     due <- Moment <$> utcToLocalZonedTime time
-    void (Kushim.transact ledger (Kushim.extend branch (newEvent ".alarm-set" (dueAt name due) text)))
+    void (Kushim.transact ledger (Kushim.extend own (newEvent ".alarm-set" (dueAt name due) text)))
 
-cancel :: Ledger -> Mark -> Text -> IO ()
-cancel ledger branch name = void (Kushim.transact ledger (Kushim.extend branch (newEvent ".alarm-cancelled" [("name", name)] "")))
+cancel :: Me -> Text -> IO ()
+cancel me name = asMe me \ledger own -> void (Kushim.transact ledger (Kushim.extend own (newEvent ".alarm-cancelled" [("name", name)] "")))
 
 -- | The alarms that are to ring yet, by name.
 pending :: Transaction RO (Map Text Alarm)

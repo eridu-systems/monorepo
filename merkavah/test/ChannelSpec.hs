@@ -13,8 +13,8 @@ import Kushim (Entry (..), Ledger, Where, ofKind)
 import Kushim qualified
 import Merkavah
 import Merkavah.Agent (awaitOn, onBranch)
-import Merkavah.Channel (Message (..))
-import Merkavah.Channel qualified as Channel
+import Merkavah.Channel.Internal (Message (..))
+import Merkavah.Channel.Internal qualified as Channel
 import Merkavah.Event (known)
 import Merkavah.Feed (Happenings (..))
 import Merkavah.Feed.Talk qualified as Talk

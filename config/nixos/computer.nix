@@ -1,4 +1,4 @@
-# Browsers of the agents' own, that they use by hand (Merkavah.Here.Computer): for each, a unit of its user's that starts when the agent first asks, ends after ten minutes without use, and keeps the logins in the agent's home. Pages are strangers' code, so it is walled off as ./web-browser.nix is, whose way out it shares.
+# Browsers of the agents' own, that they use by hand (Merkavah.Computer.Window): for each, a unit of its user's that starts when the agent first asks, ends after ten minutes without use, and keeps the logins in the agent's home. Pages are strangers' code, so it is walled off as ./web-browser.nix is, whose way out it shares.
 {
   config,
   lib,

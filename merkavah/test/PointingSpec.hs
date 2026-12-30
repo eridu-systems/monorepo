@@ -12,7 +12,7 @@ import Kushim (Entry (..), Ledger, Ref (..), ofKind)
 import Kushim qualified
 import Merkavah
 import Merkavah.Agent (awaitOn, onBranch)
-import Merkavah.Channel qualified as Channel
+import Merkavah.Channel.Internal qualified as Channel
 import Merkavah.Event (told)
 import Merkavah.Fragment
 import Merkavah.Inference (Message (..), Part (..), Rich)

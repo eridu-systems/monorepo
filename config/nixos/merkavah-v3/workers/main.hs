@@ -24,7 +24,7 @@ main = do
     -- the design skill is in the prompt whole, but for its top, which says when to read it
     design <- Text.strip . Text.drop 5 . snd . Text.breakOn "\n---\n" <$> Text.IO.readFile "/etc/agents/skills/design/SKILL.md"
     skills <- Text.unlines . filter (not . Text.isInfixOf "/skills/design\"") . Text.lines <$> Skills.listing "/etc/agents/skills"
-    haskell <- Replumb.tool "import Merkavah.Here\nimport Merkavah.Memory qualified as Memory\nimport Building" ["ask", "feedback", "again", "againIn", "codeOf", "test", "build", "search", "fetch", "more", "Memory.search", "Memory.latest", "Memory.around"]
+    haskell <- Replumb.tool session ["ask", "feedback", "again", "againIn", "codeOf", "test", "build", "search", "fetch", "more", "Memory.search", "Memory.latest", "Memory.around"]
     let named = "claude-opus-5-6"
         held = isHeld (accountsFor relayer key named) (withOwnLedger "@board") (Text.pack name)
         opus = (model Endpoint{url = relayer, key = KeyFile key, kind = Messages} named){lateResults = Native, thoughts = Titles, before = keeping 60 held}
@@ -33,6 +33,17 @@ main = do
     withOwnLedger path (\ledger -> work ledger (fromString name) agent) >>= \case
         Said text -> Text.IO.putStrLn text
         Asked text -> Text.IO.putStrLn text >> exitWith (ExitFailure 3)
+
+-- | What its session begins with.
+session :: Text
+session =
+    "import Merkavah.Calls\n\
+    \import Merkavah.Feedback (feedback)\n\
+    \import Merkavah.Memory.Search qualified as Memory\n\
+    \import Merkavah.Skills (readSkill)\n\
+    \import Merkavah.Talk (ask)\n\
+    \import Merkavah.Web\n\
+    \import Building"
 
 instructions :: Text
 instructions =

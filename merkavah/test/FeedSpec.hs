@@ -11,7 +11,7 @@ import Haskcord qualified
 import Kushim (Entry (..), Ledger, ofKind)
 import Kushim qualified
 import Merkavah.Agent (onBranch)
-import Merkavah.Discord qualified as Discord
+import Merkavah.Discord.Internal qualified as Discord
 import Merkavah.Event (newEvent)
 import Merkavah.Feed
 import Merkavah.Feed.Choice (gist)

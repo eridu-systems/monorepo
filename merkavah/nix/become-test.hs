@@ -12,7 +12,7 @@ import Merkavah.Run (tell)
 
 main :: IO ()
 main = do
-    haskell <- Replumb.tool "import Merkavah.Here\nimport Replumb hiding (view)" []
+    haskell <- Replumb.tool "import Merkavah.Program\nimport Replumb hiding (view)" []
     merkavah (tester haskell "tester" <> Agent \ledger -> onBranch ledger "tester" (Kushim.query (ofKind "told")) >>= \told -> when (null told) (tell ledger "tester" "the check" "Go."))
 
 tester :: Tool -> Mark -> Agent

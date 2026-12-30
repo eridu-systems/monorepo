@@ -13,7 +13,7 @@ import Dub.Markdown (Markdown (..), verbatim)
 import GHC.Generics (Generic)
 import Kushim (Ledger, Mark (..), ofKind)
 import Kushim qualified
-import Merkavah.Channel (said)
+import Merkavah.Channel.Internal (said)
 import Merkavah.Event (timeOf)
 import Merkavah.Moment (instant, now)
 

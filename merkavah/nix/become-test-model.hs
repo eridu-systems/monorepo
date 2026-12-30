@@ -41,7 +41,7 @@ main = do
             | otherwise -> pure Say
 
 change :: Text -> Text -> Text
-change before after = "[sh|sed 's/" <> before <> "/" <> after <> "/' main.hs > new && mv new main.hs|]\nbecome"
+change before after = "[sh|sed 's/" <> before <> "/" <> after <> "/' main.hs > new && mv new main.hs|]\nbecome me"
 
 keepRunning :: [String] -> IO ()
 keepRunning program = forever do

@@ -41,12 +41,13 @@ import Haskcord qualified
 import Kushim (Entry (..), Event (..), Ledger, Mark (..), Ref, ofKind, refsIn, written)
 import Kushim qualified
 import Merkavah.Agent
-import Merkavah.Channel qualified as Channel
+import Merkavah.Attachment (embedded)
+import Merkavah.Channel.Internal (post)
 import Merkavah.Event
-import Merkavah.Here (here)
-import Merkavah.Here.Pictures (embedded)
+import Merkavah.Me (Me (..), asMe)
 import Merkavah.Moment (Moment, exactly, fromExactly, now, shown, sleep)
 import Merkavah.Run (withOwnLedger)
+import Merkavah.Session (current)
 import Merkavah.Word (has, word)
 import System.IO (hPutStrLn, stderr)
 import Tasks.Files (carry, whole)
@@ -136,10 +137,10 @@ changed kind name text = onBoard \own at say all' -> do
 
 -- | Gives the action the agent's name, the time, what puts a text on the board as an event, with the files in it, and the tasks there.
 onBoard :: (Text -> Moment -> ((Text -> Event) -> Text -> IO Ref) -> [Task] -> IO a) -> IO a
-onBoard action = here \ledger Mark{name = own} -> do
+onBoard action = current >>= \me -> asMe me \ledger Mark{name = own} -> do
     at <- now
     withOwnLedger "@board" \shared -> do
-        let say event text = embedded ledger text >>= whole ledger >>= \it -> Channel.post shared ledger (event it) (Kushim.extend board)
+        let say event text = embedded me.fileAt ledger text >>= whole ledger >>= \it -> post shared ledger (event it) (Kushim.extend board)
         onBranch shared board (Kushim.query mempty) >>= action own at say . tasksIn
 
 -- | The newest task that has this name, or these words in it.

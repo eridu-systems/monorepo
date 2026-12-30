@@ -1,6 +1,6 @@
 -- | MCP servers, for an agent's @main.hs@. The functions that a server's tools become are for the agent's statements ("Merkavah.MCP.Session").
 --
--- > haskell <- Replumb.tool "import Merkavah.Here\nimport Merkavah.MCP.Session\nuseServer \"linear\" -- issues and projects" […]
+-- > haskell <- Replumb.tool "import Merkavah.Talk\nimport Merkavah.MCP.Session\nuseServer \"linear\" -- issues and projects" […]
 -- > …
 -- > nammu haskell =
 -- >     conversation …

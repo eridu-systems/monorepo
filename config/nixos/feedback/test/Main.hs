@@ -6,7 +6,6 @@ import Control.Concurrent.Async (withAsync)
 import Control.Monad (guard, replicateM, unless, void)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
-import Data.Foldable (traverse_)
 import Data.IORef (modifyIORef, newIORef, readIORef)
 import Data.List (sort)
 import Data.Text (Text)
@@ -21,10 +20,10 @@ import Kushim (Entry (..), Ledger, Where, ofKind, refsIn, written)
 import Kushim qualified
 import Merkavah
 import Merkavah.Agent (awaitOn, onBranch)
-import Merkavah.Channel qualified as Channel
+import Merkavah.Channel.Internal qualified as Channel
 import Merkavah.Event (known)
 import Merkavah.Feedback (send)
-import Merkavah.Here (feedback)
+import Merkavah.Me (meOn)
 import Merkavah.Inference.UserAgent (userAgent)
 import Merkavah.Moment (now)
 import Merkavah.Picture (targetsIn)
@@ -73,8 +72,8 @@ main = withSystemTempDirectory "data" \home -> do
                     refsIn text @?= []
                     targetsIn text @?= []
         , testCase "one of ours says it on the board, under its own name" $ withBoard \board _ -> withSystemTempDirectory "agent" \directory -> served "ours" board directory do
-            traverse_ (uncurry setEnv) [("MERKAVAH_LEDGER", directory </> "ledger.db"), ("MERKAVAH_BRANCH", "nammu"), ("MERKAVAH_FEEDBACK", "@ours")]
-            feedback "The barley is wet."
+            setEnv "MERKAVAH_FEEDBACK" "@ours"
+            Kushim.withLedger (directory </> "ledger.db") \ledger -> feedback (meOn ledger "nammu") "The barley is wet."
             map (\entry -> (known "by" entry, entry.event.text)) <$> of' board "feedback" (ofKind "said") >>= (@?= [(Just "nammu", "The barley is wet.")])
         , testCase "an agent sends the text and merkavah's version, and says what went wrong" do
             requests <- newIORef []

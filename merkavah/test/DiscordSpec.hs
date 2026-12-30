@@ -14,7 +14,7 @@ import Haskcord.Internal.Object (AttachmentID (..))
 import Kushim (Entry (..), Ledger, Ref (..), ofKind)
 import Kushim qualified
 import Merkavah
-import Merkavah.Discord qualified as Discord
+import Merkavah.Discord.Internal qualified as Discord
 import Merkavah.Event (Ending (..), answered, newEvent, output, request, told, woken)
 import Merkavah.Inference (Call (..), CallID (..), Message (..), Part (..), Stop (..), inWords)
 import Merkavah.Moment (now)

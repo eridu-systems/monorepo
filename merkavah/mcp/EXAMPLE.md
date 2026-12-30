@@ -5,7 +5,7 @@ Two public servers and one that pushes. The answers are as the servers give them
 In `main.hs`:
 
 ```haskell
-haskell <- Replumb.tool "import Merkavah.Here\nimport Merkavah.MCP.Session\nuseServer \"deepWiki\" -- questions about GitHub repositories\nuseServer \"huggingFace\" -- models and datasets\nuseServer \"heartbeat\" -- reminders" […]
+haskell <- Replumb.tool "import Merkavah.Talk\nimport Merkavah.MCP.Session\nuseServer \"deepWiki\" -- questions about GitHub repositories\nuseServer \"huggingFace\" -- models and datasets\nuseServer \"heartbeat\" -- reminders" […]
 …
     <> Mcp.server "deepWiki" (Address "https://mcp.deepwiki.com/mcp" Anyone)
     <> Mcp.server "huggingFace" (Address "https://huggingface.co/mcp" Anyone)
