@@ -243,7 +243,7 @@ main =
         _ -> lookupEnv "HEKHAL_TESTS_PART" >>= maybe runParts (runProperties . read)
 
 processes :: Int
-processes = 4
+processes = 8
 
 -- | Runs the properties in several processes, for their time and memory: the sessions that the properties make stay in the heap. What each says is shown whole, once it ends.
 runParts :: IO ()
