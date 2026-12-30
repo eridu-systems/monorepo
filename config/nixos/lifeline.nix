@@ -36,5 +36,13 @@ in
     systemd-logind = protected;
     systemd-journald = protected;
     ${if config.services.dbus.implementation == "broker" then "dbus-broker" else "dbus"} = protected;
+  }
+  // lib.optionalAttrs (uids ? ${username}) {
+    # systemd's 100, and 200 for the services below it, count as a fifth of all memory each, so the kernel would kill all of the session before a program that has 8 GB. This makes it 0 for them.
+    "user@${toString uids.${username}}" = {
+      overrideStrategy = "asDropin";
+      restartIfChanged = false;
+      serviceConfig.OOMScoreAdjust = -100;
+    };
   };
 }
