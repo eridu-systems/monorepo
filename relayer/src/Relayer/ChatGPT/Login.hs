@@ -34,7 +34,7 @@ import Data.UUID.V4 qualified as UUID.V4
 import GHC.Generics (Generic)
 import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Types qualified as HTTP
-import Relayer.ChatGPT.API qualified as API
+import Relayer.OpenAI.API qualified as API
 import Relayer.Session qualified as Session
 import System.Directory qualified as Directory
 import System.FilePath qualified as FilePath
@@ -107,9 +107,9 @@ tokens :: HTTP.Manager -> Text -> Text -> [(ByteString, Text)] -> IO (Either Ses
 tokens manager issuer clientID grant = do
     request <- HTTP.parseRequest (Text.unpack issuer <> "/api/accounts/oauth/token")
     let form = Bifunctor.second Text.Encoding.encodeUtf8 <$> (("client_id", clientID) : ("resource", resource) : grant)
-    API.send manager (HTTP.urlEncodedBody form request) \response -> do
+    API.send manager "OpenAI" (HTTP.urlEncodedBody form request) \response -> do
         body <- ByteString.concat <$> HTTP.brConsume response.responseBody
-        pure (maybe (Left (Session.Broken "OpenAI's answer has no tokens")) Right (Aeson.decodeStrict body >>= Aeson.Types.parseMaybe granted))
+        pure (maybe (Left (Session.Broken "the answer has no tokens")) Right (Aeson.decodeStrict body >>= Aeson.Types.parseMaybe granted))
   where
     granted = Aeson.withObject "tokens" \answer -> Granted <$> (Text.words <$> answer .: "scope") <*> answer .: "access_token" <*> answer .: "refresh_token" <*> answer .: "expires_in"
 

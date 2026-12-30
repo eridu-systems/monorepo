@@ -1,8 +1,10 @@
--- | A request of the Messages API, as far as relayer takes it: the conversation, the tools it may call, how hard it should think and how much it may write. Fields the CLIs can't honour (@temperature@, @stop_sequences@…) are not read.
+-- | A request of the Messages API, as far as relayer takes it: the conversation, the tools it may call, how hard it should think and how much it may write. The fields after @stream@ are for the accounts that have a key: the CLIs can't honour them.
 --
 -- Meant to be imported qualified, as @Messages@.
 module Relayer.Messages (
     Request (..),
+    ToolChoice (..),
+    withoutForeign,
     Message (..),
     Role (..),
     Block (..),
@@ -16,6 +18,7 @@ module Relayer.Messages (
     blockValue,
     messageValue,
     toolValue,
+    requestValue,
 ) where
 
 import Control.Monad (unless, when)
@@ -43,7 +46,19 @@ data Request = Request
     , effort :: Maybe Effort
     , maxTokens :: Maybe Int
     , stream :: Bool
+    , temperature :: Maybe Double
+    , topP :: Maybe Double
+    , stopSequences :: [Text]
+    , toolChoice :: Maybe ToolChoice
+    , oneCall :: Bool
+    -- ^ Whether an answer may call one tool at most.
+    , format :: Maybe Aeson.Value
+    -- ^ The format of the answer, a JSON schema, or @{"type": "json_object"}@ of OpenAI's.
     }
+    deriving (Eq, Show)
+
+-- | Which tool the model has to call.
+data ToolChoice = AutoTool | AnyTool | NoTool | NamedTool Text
     deriving (Eq, Show)
 
 -- | Who says a message.
@@ -68,6 +83,18 @@ data Block
     | -- | Sound, a video or a PDF, as a block of relayer's own (@file@): the API has none for the first two. Only Antigravity's models take it, a detailed video in the high resolution that Gemini needs for small text.
       FileBlock {mediaType :: Text, base64 :: Text, detailed :: Bool}
     deriving (Eq, Show)
+
+-- | Whether a thinking block's signature is one that relayer made of another API's reasoning, which Anthropic's refuses.
+isForeign :: Text -> Bool
+isForeign signature = Text.null signature || "{" `Text.isPrefixOf` signature
+
+-- | The request without the thinking that has a foreign signature.
+withoutForeign :: Request -> Request
+withoutForeign request = request{messages = [Message{role, content = filter own content} | Message{role, content} <- request.messages]}
+  where
+    own = \case
+        ThinkingBlock _ signature -> not (isForeign signature)
+        _ -> True
 
 -- | Whether it is a call of a tool.
 isCall :: Block -> Bool
@@ -119,6 +146,12 @@ instance Aeson.FromJSON Request where
         effort <- object .:? "output_config" >>= maybe (pure Nothing) (Aeson.withObject "output_config" (.:? "effort"))
         maxTokens <- object .:? "max_tokens"
         stream <- object .:? "stream" .!= False
+        temperature <- object .:? "temperature"
+        topP <- object .:? "top_p"
+        stopSequences <- object .:? "stop_sequences" .!= []
+        toolChoice <- object .:? "tool_choice" >>= traverse choiceOf
+        oneCall <- object .:? "tool_choice" >>= maybe (pure False) (\choice -> choice .:? "disable_parallel_tool_use" .!= False)
+        format <- object .:? "output_config" >>= maybe (pure Nothing) (.:? "format")
         pure Request{..}
       where
         isWait = \case
@@ -128,6 +161,13 @@ instance Aeson.FromJSON Request where
             Aeson.String text -> pure text
             blocks -> Text.intercalate "\n\n" <$> Aeson.withArray "system" (traverse textOf . Foldable.toList) blocks
         textOf = Aeson.withObject "system block" \block -> block .: "text"
+        choiceOf = Aeson.withObject "tool_choice" \choice ->
+            choice .: "type" >>= \case
+                "auto" -> pure AutoTool
+                "any" -> pure AnyTool
+                "none" -> pure NoTool
+                "tool" -> NamedTool <$> choice .: "name"
+                other -> fail ("unknown tool choice " <> Text.unpack other)
         thinkingOf = Aeson.withObject "thinking" \object ->
             object .: "type" >>= \case
                 "disabled" -> pure ThinkingDisabled
@@ -159,9 +199,9 @@ instance Aeson.FromJSON Block where
     parseJSON = Aeson.withObject "content block" \object ->
         object .: "type" >>= \case
             "text" -> TextBlock <$> object .: "text"
-            "thinking" -> ThinkingBlock <$> object .: "thinking" <*> object .: "signature"
+            "thinking" -> ThinkingBlock <$> object .: "thinking" <*> object .:? "signature" .!= ""
             "redacted_thinking" -> RedactedThinkingBlock <$> object .: "data"
-            "tool_use" -> ToolUseBlock <$> object .: "id" <*> object .: "name" <*> object .: "input"
+            "tool_use" -> ToolUseBlock <$> object .: "id" <*> object .: "name" <*> object .:? "input" .!= Aeson.object []
             "tool_result" -> ToolResultBlock <$> object .: "tool_use_id" <*> (object .:? "content" .!= Aeson.String "" >>= blocksOf) <*> (object .:? "status" >>= maybe ((\failed -> if failed then Failed else Completed) <$> object .:? "is_error" .!= False) statusOf)
             "image" -> ImageBlock <$> object .: "source"
             "file" -> object .: "source" >>= \source -> FileBlock <$> source .: "media_type" <*> source .: "data" <*> ((== Just ("high" :: Text)) <$> object .:? "media_resolution")
@@ -192,3 +232,28 @@ messageValue Message{role, content} =
 -- | The tool as the API declares it.
 toolValue :: Tool -> Aeson.Value
 toolValue Tool{name, description, schema} = Aeson.object ["name" .= name, "description" .= description, "input_schema" .= schema]
+
+-- | The request as the API takes it, with the prompt cache on.
+requestValue :: Request -> Aeson.Value
+requestValue request =
+    Aeson.object $
+        ["model" .= request.model, "messages" .= map messageValue request.messages, "stream" .= request.stream, "cache_control" .= Aeson.object ["type" .= ("ephemeral" :: Text)]]
+            <> ["system" .= request.system | not (Text.null request.system)]
+            <> ["tools" .= (map toolValue request.tools <> Foldable.toList request.wait) | not (null request.tools && null request.wait)]
+            <> thinking
+            <> ["output_config" .= Aeson.object (["effort" .= effortName effort | Just effort <- [request.effort]] <> ["format" .= format | Just format <- [request.format]]) | Maybe.isJust request.effort || Maybe.isJust request.format]
+            <> ["max_tokens" .= most | Just most <- [request.maxTokens]]
+            <> ["temperature" .= temperature | Just temperature <- [request.temperature]]
+            <> ["top_p" .= topP | Just topP <- [request.topP]]
+            <> ["stop_sequences" .= request.stopSequences | not (null request.stopSequences)]
+            <> ["tool_choice" .= Aeson.object (chosen (Maybe.fromMaybe AutoTool request.toolChoice) <> ["disable_parallel_tool_use" .= True | request.oneCall]) | Maybe.isJust request.toolChoice || request.oneCall]
+  where
+    thinking = case request.thinking of
+        ThinkingDisabled -> ["thinking" .= Aeson.object ["type" .= ("disabled" :: Text)]]
+        ThinkingBudget budget -> ["thinking" .= Aeson.object ["type" .= ("enabled" :: Text), "budget_tokens" .= budget]]
+        ThinkingDefault -> ["thinking" .= Aeson.object ["type" .= ("adaptive" :: Text), "display" .= (case request.display of Summarized -> "summarized"; Titles -> "titles" :: Text)] | Maybe.isJust request.effort]
+    chosen = \case
+        AutoTool -> ["type" .= ("auto" :: Text)]
+        AnyTool -> ["type" .= ("any" :: Text)]
+        NoTool -> ["type" .= ("none" :: Text)]
+        NamedTool name -> ["type" .= ("tool" :: Text), "name" .= name]

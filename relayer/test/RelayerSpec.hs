@@ -501,7 +501,7 @@ failureTests =
         rejected (conversation [assistant "hi"])
         rejected (Aeson.object ["model" .= ("m" :: Text)])
         withManager \manager -> do
-            request <- HTTP.parseRequest ("http://127.0.0.1:" <> show fixture.port <> "/v1/models")
+            request <- HTTP.parseRequest ("http://127.0.0.1:" <> show fixture.port <> "/v1/embeddings")
             response <- HTTP.httpLbs request{HTTP.requestHeaders = [("x-api-key", "test-key")], HTTP.checkResponse = \_ _ -> pure ()} manager
             Types.statusCode (HTTP.responseStatus response) @?= 404
     , HUnit.testCase "a turn that fails before the model says anything is a 502 with Claude Code's reason" $ withFixture id \fixture -> do

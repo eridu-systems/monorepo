@@ -15,6 +15,7 @@ import Data.Aeson ((.!=), (.:), (.:?))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Aeson.Key
 import Data.Aeson.KeyMap qualified as Aeson.KeyMap
+import Data.Maybe qualified as Maybe
 import Data.Text (Text)
 
 -- | List prices in dollars per million tokens.
@@ -44,8 +45,8 @@ instance Aeson.FromJSON Facts where
 none :: Facts
 none = Facts{slug = Nothing, prices = Nothing, contextWindow = Nothing, maxOutput = Nothing, cacheTtl = Nothing, efforts = []}
 
--- | The tokens of a response, by what the API bills them as.
-data Usage = Usage {input :: Double, cacheWrite :: Double, cacheRead :: Double, output :: Double}
+-- | The tokens of a response, by what the API bills them as, and the dollars it cost, if the API says so.
+data Usage = Usage {input :: Double, cacheWrite :: Double, cacheRead :: Double, output :: Double, dollars :: Maybe Double}
     deriving (Eq, Show)
 
 -- | The usage that an API's @usage@ object states; what it lacks is none.
@@ -57,12 +58,14 @@ usageOf = \case
             , cacheWrite = count "cache_creation_input_tokens" usage
             , cacheRead = count "cache_read_input_tokens" usage
             , output = count "output_tokens" usage
+            , dollars = number "cost" usage
             }
-    _ -> Usage 0 0 0 0
+    _ -> Usage 0 0 0 0 Nothing
   where
-    count name usage = case Aeson.KeyMap.lookup (Aeson.Key.fromText name) usage of
-        Just (Aeson.Number number) -> realToFrac number
-        _ -> 0
+    count name = Maybe.fromMaybe 0 . number name
+    number name usage = case Aeson.KeyMap.lookup (Aeson.Key.fromText name) usage of
+        Just (Aeson.Number stated) -> Just (realToFrac stated)
+        _ -> Nothing
 
 -- | What the usage costs at the prices, in dollars.
 cost :: Prices -> Usage -> Double

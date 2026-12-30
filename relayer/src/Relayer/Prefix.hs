@@ -7,6 +7,7 @@ module Relayer.Prefix (
     Hash (bytes),
     prefixes,
     extend,
+    conversation,
 ) where
 
 import Crypto.Hash qualified as Hash
@@ -23,6 +24,7 @@ import Data.List qualified as List
 import Data.Ord qualified as Ord
 import Data.Text (Text)
 import Data.Text.Encoding qualified as Text.Encoding
+import Data.UUID qualified as UUID
 import Database.SQLite.Simple.ToField qualified as SQLite
 import Relayer.Messages qualified as Messages
 
@@ -44,6 +46,12 @@ instance Aeson.FromJSONKey Hash
 -- | The hashes of the request's prefixes: the first is the empty prefix, the one after it the first message, and the last the whole conversation.
 prefixes :: Messages.Request -> [Hash]
 prefixes request = scanl extend (launch request) request.messages
+
+-- | What a conversation keeps as it grows: how it was launched, and its first message.
+conversation :: Messages.Request -> Maybe UUID.UUID
+conversation request = case prefixes request of
+    _ : first : _ -> UUID.fromByteString (ByteString.Lazy.fromStrict (ByteString.take 16 first.bytes))
+    _ -> Nothing
 
 launch :: Messages.Request -> Hash
 launch request =

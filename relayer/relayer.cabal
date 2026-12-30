@@ -1,7 +1,7 @@
 cabal-version: 3.0
 name:          relayer
 version:       0.1.0.0
-synopsis:      Vendor model CLIs behind the Messages API
+synopsis:      Load balancer for AI accounts
 build-type:    Simple
 
 common shared
@@ -57,19 +57,27 @@ library
     Relayer.ClaudeCode.Transcript
     Relayer.Account
     Relayer.ChatGPT
-    Relayer.ChatGPT.API
     Relayer.ChatGPT.Login
-    Relayer.ChatGPT.Request
-    Relayer.ChatGPT.Response
     Relayer.Configuration
     Relayer.ConfigurationFile
+    Relayer.Dialect
     Relayer.Facts
     Relayer.Journal
     Relayer.Messages
     Relayer.Messages.Event
+    Relayer.OpenAI
+    Relayer.OpenAI.API
+    Relayer.OpenAI.ChatCompletions.Request
+    Relayer.OpenAI.ChatCompletions.Response
+    Relayer.OpenAI.Responses.Request
+    Relayer.OpenAI.Responses.Response
     Relayer.Prefix
     Relayer.RateLimits
     Relayer.Report
+    Relayer.SSE
+    Relayer.Served
+    Relayer.Served.ChatCompletions
+    Relayer.Served.Responses
     Relayer.Server
     Relayer.Session
     Relayer.Sessions
@@ -86,6 +94,7 @@ library
     , http-types
     , network
     , ram
+    , scientific
     , sqlite-simple
     , temporary
     , uuid
@@ -123,6 +132,7 @@ test-suite spec
     FakeGemini
     FakeClaude
     Fixture
+    OpenAISpec
     RelayerSpec
     ScriptSupport
   build-tool-depends: relayer:relayer

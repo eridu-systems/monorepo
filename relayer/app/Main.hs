@@ -32,7 +32,7 @@ main = Monad.join (Options.customExecParser (Options.prefs Options.showHelpOnEmp
 commands :: Options.Parser (IO ())
 commands =
     Options.hsubparser $
-        Options.command "serve" (Options.info (serve <$> argument "FILE") (Options.progDesc "Serve the Messages API as the JSON file configures it (its keys: Relayer.ConfigurationFile)"))
+        Options.command "serve" (Options.info (serve <$> argument "FILE") (Options.progDesc "Serve the accounts as the JSON file configures it (its keys: Relayer.ConfigurationFile)"))
             <> Options.command "mcp-shim" (Options.info (ToolShim.serve <$> argument "SOCKET" <*> (Text.pack <$> argument "KEY")) (Options.progDesc "The MCP server that relayer gives the CLIs it runs"))
             <> Options.command "sign-in" (Options.info (signIn <$> argument "FILE") (Options.progDesc "Sign in to a ChatGPT plan, and keep the login in the file"))
   where

@@ -5,13 +5,15 @@
 -- OpenAI takes two outputs of one call, so what a call that is running says for now and its late result are one each, and there is no wait tool to declare.
 --
 -- Meant to be imported qualified, as @Request@.
-module Relayer.ChatGPT.Request (
+module Relayer.OpenAI.Responses.Request (
     body,
+    keyBody,
 ) where
 
 import Data.Aeson ((.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as Aeson.KeyMap
+import Data.Aeson.Types qualified as Aeson.Types
 import Data.ByteString.Lazy qualified as ByteString.Lazy
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe qualified as Maybe
@@ -19,18 +21,46 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import Relayer.Messages qualified as Messages
+import Relayer.OpenAI.API (typed)
+import Relayer.OpenAI.API qualified as API
+import Relayer.Prefix qualified as Prefix
 
--- | The body of the request.
+-- | The body of the request, for a ChatGPT plan.
 body :: Messages.Request -> Aeson.Value
-body request =
-    Aeson.object
-        [ "model" .= request.model
-        , "input" .= ([message "developer" [inputText request.system] | not (Text.null request.system)] <> concatMap items request.messages)
-        , "tools" .= map tool request.tools
-        , "reasoning" .= Aeson.object (("summary" .= ("auto" :: Text)) : ["effort" .= Messages.effortName effort | Just effort <- [request.effort]])
-        , "store" .= False
-        , "stream" .= True
-        ]
+body request = Aeson.object (reasoning request : shared request)
+
+-- | The body of the request, for a key: with the settings that a plan refuses, and with reasoning only if an effort is asked for, as not every model has it.
+keyBody :: Messages.Request -> Aeson.Value
+keyBody request =
+    Aeson.object $
+        shared request
+            <> [reasoning request | Maybe.isJust request.effort]
+            <> ["include" .= ["reasoning.encrypted_content" :: Text]]
+            <> ["prompt_cache_key" .= conversation | Just conversation <- [Prefix.conversation request]]
+            <> ["max_output_tokens" .= most | Just most <- [request.maxTokens]]
+            <> ["temperature" .= temperature | Just temperature <- [request.temperature]]
+            <> ["top_p" .= topP | Just topP <- [request.topP]]
+            <> ["tool_choice" .= chosen choice | Just choice <- [request.toolChoice]]
+            <> ["parallel_tool_calls" .= False | request.oneCall]
+            <> ["text" .= Aeson.object ["format" .= API.formatOf (\schema -> typed "json_schema" schema) format] | Just format <- [request.format]]
+  where
+    chosen = \case
+        Messages.AutoTool -> "auto"
+        Messages.AnyTool -> "required"
+        Messages.NoTool -> "none"
+        Messages.NamedTool name -> typed "function" ["name" .= name]
+
+reasoning :: Messages.Request -> Aeson.Types.Pair
+reasoning request = "reasoning" .= Aeson.object (("summary" .= ("auto" :: Text)) : ["effort" .= Messages.effortName effort | Just effort <- [request.effort]])
+
+shared :: Messages.Request -> [Aeson.Types.Pair]
+shared request =
+    [ "model" .= request.model
+    , "input" .= ([message "developer" [inputText request.system] | not (Text.null request.system)] <> concatMap items request.messages)
+    , "tools" .= map tool request.tools
+    , "store" .= False
+    , "stream" .= True
+    ]
 
 tool :: Messages.Tool -> Aeson.Value
 tool Messages.Tool{name, description, schema} = typed "function" ["name" .= name, "description" .= description, "parameters" .= schema, "strict" .= False]
@@ -81,6 +111,3 @@ answered = \case
         Messages.TextBlock _ -> True
         Messages.ToolUseBlock{} -> True
         _ -> False
-
-typed :: Text -> [(Aeson.Key, Aeson.Value)] -> Aeson.Value
-typed kind fields = Aeson.object (("type" .= kind) : fields)

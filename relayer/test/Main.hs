@@ -9,6 +9,7 @@ import ClaudeCodeSpec qualified
 import ConversationSpec qualified
 import FakeAgy qualified
 import FakeClaude qualified
+import OpenAISpec qualified
 import RelayerSpec qualified
 import System.Environment qualified as Environment
 import Test.Tasty qualified as Tasty
@@ -19,4 +20,4 @@ main =
     Environment.getArgs >>= \case
         "--fake-claude" : logFile : arguments -> FakeClaude.run logFile arguments
         "--fake-agy" : logFile : arguments -> FakeAgy.run logFile arguments
-        _ -> Tasty.defaultMain (Tasty.testGroup "spec" [RelayerSpec.tests, AccountSpec.tests, AgySpec.tests, AnswersSpec.tests, ChatGPTSpec.tests, ClaudeCodeSpec.tests, ConversationSpec.tests])
+        _ -> Tasty.defaultMain (Tasty.testGroup "spec" [RelayerSpec.tests, AccountSpec.tests, AgySpec.tests, AnswersSpec.tests, ChatGPTSpec.tests, ClaudeCodeSpec.tests, ConversationSpec.tests, OpenAISpec.tests])

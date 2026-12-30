@@ -43,7 +43,7 @@ let
 in
 {
   options.services.relayer = {
-    enable = lib.mkEnableOption "relayer, which serves the Messages API from Claude Code's subscription login";
+    enable = lib.mkEnableOption "relayer, which serves Anthropic's and OpenAI's APIs from a pool of AI accounts";
 
     package = lib.mkOption {
       type = lib.types.package;
@@ -91,12 +91,14 @@ in
         }
       ];
       description = ''
-        The accounts that relayer pools, as its configuration file has them: `name`, `kind` (`claude-code`, `agy`, `chatgpt` or `api-key`) and `modelPrefix` or `models`. A command-line agent's account may have a `stateDirectory` (`/var/lib/relayer/accounts/NAME` by default), and one of Claude Code has its login in `oauthTokenFile`.
+        The accounts that relayer pools, as its configuration file has them: `name`, `kind` (`claude-code`, `agy`, `chatgpt`, `openai`, `chat-completions` or `api-key`) and `modelPrefix` or `models`. A command-line agent's account may have a `stateDirectory` (`/var/lib/relayer/accounts/NAME` by default), and one of Claude Code has its login in `oauthTokenFile`.
 
         That file holds the token that `claude setup-token` prints, on a machine logged in to the subscription. Place it once with
         `sudo install -m 0640 -g relayer /dev/stdin ${directory}/oauth-token-barley`: paste the token, press Enter and then Ctrl-D. relayer reads the file at each request, so a new token needs no restart; until it exists the account is passed over, and a request that no other account serves fails with 502.
 
         A `chatgpt` account keeps its login in `loginFile`, in a directory of its own outside `/var/lib`. Make it once, with `sudo -u relayer relayer sign-in FILE`; relayer renews it from then on, and it lapses after 30 days without a request.
+
+        The others are APIs at a `baseUrl`, with a key in `keyFile` and its credit in `creditUsd`. `openai` speaks both of OpenAI's APIs (its `baseUrl` is OpenAI's by default), `chat-completions` its Chat Completions API alone (a llama.cpp, which needs no key), and `api-key` Anthropic's. The first two need no `modelPrefix` or `models`: they serve what their API lists. In `models`, `slug` is the account's own name for a model, so that accounts with different names for one share it.
       '';
     };
   };

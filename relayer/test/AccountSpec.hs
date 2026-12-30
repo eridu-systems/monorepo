@@ -16,6 +16,7 @@ import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Types qualified as Types
 import Relayer.Account qualified as Account
 import Relayer.Configuration (Configuration (..))
+import Relayer.Dialect (Dialect (..))
 import Relayer.Facts qualified as Facts
 import ScriptSupport (writeScript)
 import System.Environment qualified as Environment
@@ -57,7 +58,7 @@ keyAccount :: FilePath -> FakeAPI.FakeAPI -> Text -> Double -> [(Text, Facts.Fac
 keyAccount directory api name credit models = do
     let keyFile = directory </> Text.unpack name <> ".key"
     writeFile keyFile (Text.unpack name <> "-secret\n")
-    pure Account.Description{name, models = Account.Listed (Map.fromList models), source = Account.KeySource{baseUrl = api.baseURL, keyFile, creditUsd = credit}}
+    pure Account.Description{name, models = Account.Listed (Map.fromList models), source = Account.APISource{speaks = [Messages], baseUrl = api.baseURL, keyFile = Just keyFile, creditUsd = Just credit}}
 
 subscriptionAccount :: FilePath -> Text -> Double -> [(Text, Facts.Facts)] -> IO Account.Description
 subscriptionAccount directory name step models = do
@@ -139,7 +140,7 @@ endingTogether = FakeAPI.withFakeAPI [] \api ->
     withAccounts id (\_ _ -> pure []) \fixture -> do
         account <- Account.open fixture.configuration =<< keyAccount fixture.configuration.stateDirectory api "alpha" 10 [("claude-alpha", facts)]
         begun <- traverse (const (Account.begin account)) [1 .. 200 :: Int]
-        Async.forConcurrently_ begun \request -> Account.finish account request "claude-alpha" facts (Just Facts.Usage{input = 1e6, cacheWrite = 0, cacheRead = 0, output = 0})
+        Async.forConcurrently_ begun \request -> Account.finish account request "claude-alpha" facts (Just Facts.Usage{input = 1e6, cacheWrite = 0, cacheRead = 0, output = 0, dollars = Nothing})
         saved <- Aeson.eitherDecodeFileStrict (fixture.configuration.stateDirectory </> "usage" </> "alpha.json")
         fmap (Aeson.KeyMap.lookup "spent") saved @?= Right (Just (Aeson.Number 600))
 
