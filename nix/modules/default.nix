@@ -50,9 +50,7 @@ let
     pkgs.runCommand "packages" { nativeBuildInputs = [ ghc ]; } ''
       mkdir $out
       for package in ${
-        toString (
-          lib.filter (package: package.isHaskellLibrary or false) (lib.closePropagation libraries)
-        )
+        toString (lib.filter (package: package.isHaskellLibrary or false) (lib.closePropagation libraries))
       }; do
         [ ! -d $package/${packageDirectory} ] || cp -f $package/${packageDirectory}/*.conf $out
       done
