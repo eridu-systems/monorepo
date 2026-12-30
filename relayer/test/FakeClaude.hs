@@ -33,7 +33,9 @@ import System.Process qualified as Process
 -- | Runs as the fake, given the log file and the arguments it was started with.
 run :: FilePath -> [String] -> IO ()
 run logFile arguments = do
-    let logLine line = IO.withFile logFile IO.AppendMode (`IO.hPutStrLn` line)
+    -- the handler of a signal writes too, and GHC opens a file to write only once at a time
+    logging <- Concurrent.newMVar ()
+    let logLine line = Concurrent.withMVar logging \() -> IO.withFile logFile IO.AppendMode (`IO.hPutStrLn` line)
     logLine ("ARGS " <> unwords arguments)
     environmentLines <- traverse (\name -> fmap ((name <> "=") <>) <$> Environment.lookupEnv name) ["CLAUDE_CODE_MAX_OUTPUT_TOKENS", "CLAUDE_CODE_RESUME_INTERRUPTED_TURN_MAX_AGE_MS"]
     mapM_ (logLine . ("ENV " <>)) (Maybe.catMaybes environmentLines)
