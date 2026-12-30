@@ -82,8 +82,8 @@ serve port squid state runtime certificates = do
     usual <- ByteString.readFile certificates
     publish (runtime </> "authority.pem") (certificatePEM authority)
     publish (runtime </> "certificates.pem") (usual <> "\n" <> certificatePEM authority)
-    serveOperator store (operatorSocket runtime) `race_`
-        runProxy
+    serveOperator store (operatorSocket runtime)
+        `race_` runProxy
             Configuration
                 { port
                 , squid = Proxy "127.0.0.1" squid

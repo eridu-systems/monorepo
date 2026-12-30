@@ -9,8 +9,8 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Builder (byteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Lazy qualified as Lazy
-import Data.Char (toLower)
 import Data.CaseInsensitive qualified as CI
+import Data.Char (toLower)
 import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Maybe (fromMaybe)
 import Data.Text.Encoding (encodeUtf8)
@@ -34,9 +34,8 @@ plain manager squid site request respond =
     exchange manager (outgoing request){Client.host = fst site, Client.port = snd site, Client.proxy = Just squid, Client.requestBody = streamed request} \_ response ->
         respond (answered (responseStatus response) (endToEnd (responseHeaders response)) pure response)
 
-{- | Over TLS to the site, with the real values of the secrets that the user has at it for their fakes, and in what comes back the fakes for all real values that the user has fakes of.
-Each request has a connection of its own, so what a site sends after an answer is part of no other.
--}
+-- | Over TLS to the site, with the real values of the secrets that the user has at it for their fakes, and in what comes back the fakes for all real values that the user has fakes of.
+-- Each request has a connection of its own, so what a site sends after an answer is part of no other.
 substituting :: Manager -> ByteString -> IO [(Secret, Pair)] -> Application
 substituting manager site held request respond
     | Wai.requestMethod request == "CONNECT" || any ((/= site) . withoutPort . Char8.map toLower) (named hHost) =

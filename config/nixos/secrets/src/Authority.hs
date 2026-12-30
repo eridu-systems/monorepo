@@ -44,11 +44,17 @@ openAuthority path = do
   where
     make = do
         (public, key) <- newKeys
-        certificate <- signed key name name public (365 * 10)
-            [ extensionEncode True (ExtBasicConstraints True Nothing)
-            , extensionEncode True (ExtKeyUsage [KeyUsage_keyCertSign, KeyUsage_cRLSign])
-            , extensionEncode False (ExtSubjectKeyId (convert (hash (encodeASN1' DER (toASN1 (PubKeyRSA public) [])) :: Digest SHA1)))
-            ]
+        certificate <-
+            signed
+                key
+                name
+                name
+                public
+                (365 * 10)
+                [ extensionEncode True (ExtBasicConstraints True Nothing)
+                , extensionEncode True (ExtKeyUsage [KeyUsage_keyCertSign, KeyUsage_cRLSign])
+                , extensionEncode False (ExtSubjectKeyId (convert (hash (encodeASN1' DER (toASN1 (PubKeyRSA public) [])) :: Digest SHA1)))
+                ]
         replaceFile path (pemWriteBS (PEM "RSA PRIVATE KEY" [] (encodeASN1' DER (toASN1 (PrivKeyRSA key) []))) <> pem certificate)
     name = named "the secrets' proxy"
 

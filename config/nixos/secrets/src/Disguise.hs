@@ -78,9 +78,8 @@ lowerEscapes text = case Char8.break (== '%') text of
 whole :: Disguise -> ByteString -> ByteString
 whole (Disguise forms) text = foldl' (\done (form, standIn) -> replace form standIn done) text forms
 
-{- | From what is held back and the next chunk, or "" at the end, to what goes on and what is held back now.
-The end of a chunk waits for the next if it has no space in it, whether or not a value begins so: if only a value's beginning waited, a site that echoes would tell who watches the clock how the value begins.
--}
+-- | From what is held back and the next chunk, or "" at the end, to what goes on and what is held back now.
+-- The end of a chunk waits for the next if it has no space in it, whether or not a value begins so: if only a value's beginning waited, a site that echoes would tell who watches the clock how the value begins.
 feed :: Disguise -> ByteString -> ByteString -> (ByteString, ByteString)
 feed _ held "" = (held, "")
 feed (Disguise forms) held chunk = first (start <>) (Char8.spanEnd (`notElem` [' ', '\t', '\r', '\n']) end)

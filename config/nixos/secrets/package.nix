@@ -1,5 +1,9 @@
 # The proxy, whose tests run when it is built.
-{ haskell, haskellPackages, lib }:
+{
+  haskell,
+  haskellPackages,
+  lib,
+}:
 haskell.lib.justStaticExecutables (
   haskellPackages.callCabal2nix "eridu-secrets" (lib.fileset.toSource {
     root = ./.;
