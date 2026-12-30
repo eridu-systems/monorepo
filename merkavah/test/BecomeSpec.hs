@@ -12,9 +12,9 @@ import Merkavah.Become
 import Merkavah.Event
 import Merkavah.Inference (Stop (..))
 import Merkavah.Moment (now)
-import System.Directory (getPermissions, setOwnerExecutable, setPermissions)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
+import System.Process (readProcess)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
@@ -91,7 +91,7 @@ tests =
         , testCase "a build that the model hasn't answered doesn't take the place of the last that it has" $ withProgram "sheep" \own ledger starts -> do
             _ <- starts
             conclude ledger (Stopped Finished)
-            Text.IO.writeFile own.compiler "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\nprintf 'sheep in a new fence' > \"$2\"\n"
+            compileWith own "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\nprintf 'sheep in a new fence' > \"$2\"\n"
             starts >>= (@?= "sheep in a new fence")
             starts >>= (@?= "sheep in a new fence")
             breakLibrary own
@@ -116,14 +116,18 @@ tests =
         , testCase "nothing is foretold if main.hs is ready for the library that is to come" $ withProgram "sheep" \own ledger starts -> do
             _ <- starts
             Text.IO.writeFile own.source "goats"
-            Text.IO.writeFile own.compiler "#!/bin/sh\nfor last; do :; done\ngrep -q goats \"$last\"\n"
+            compileWith own "#!/bin/sh\nfor last; do :; done\ngrep -q goats \"$last\"\n"
             foresee own ledger "flock" >>= (@?= Nothing)
             shown ledger >>= (@?= [])
         ]
 
+-- | Makes this script the compiler. Another process writes it, as one that a test beside this forks would keep a file of ours open, and what is open for writing can't be run.
+compileWith :: Program -> Text -> IO ()
+compileWith own script = () <$ readProcess "sh" ["-c", "cat > \"$1\" && chmod +x \"$1\"", "sh", own.compiler] (Text.unpack script)
+
 -- | Nothing compiles any more.
 breakLibrary :: Program -> IO ()
-breakLibrary own = Text.IO.writeFile own.compiler "#!/bin/sh\necho 'no fences any more' >&2\nexit 1\n"
+breakLibrary own = compileWith own "#!/bin/sh\necho 'no fences any more' >&2\nexit 1\n"
 
 -- | The model's answer ends like this.
 conclude :: Ledger -> Ending -> IO ()
@@ -140,7 +144,6 @@ shown ledger = map (\entry -> (entry.event.kind, entry.event.text)) . filter (no
 withProgram :: Text -> (Program -> Ledger -> IO Text -> IO a) -> IO a
 withProgram text action = withSystemTempDirectory "become" \directory -> do
     let own = Program{source = directory </> "main.hs", compiler = directory </> "ghc", built = directory </> "built"}
-    Text.IO.writeFile own.compiler "#!/bin/sh\nfor last; do :; done\nif grep -q broken \"$last\"; then echo \"$last: the fence is broken\" >&2; exit 1; fi\nwhile [ \"$1\" != -o ]; do shift; done\ncp \"$last\" \"$2\"\n"
-    getPermissions own.compiler >>= setPermissions own.compiler . setOwnerExecutable True
+    compileWith own "#!/bin/sh\nfor last; do :; done\nif grep -q broken \"$last\"; then echo \"$last: the fence is broken\" >&2; exit 1; fi\nwhile [ \"$1\" != -o ]; do shift; done\ncp \"$last\" \"$2\"\n"
     Text.IO.writeFile own.source text
     Kushim.withLedger (directory </> "ledger.db") \ledger -> action own ledger (start own ledger "flock" >>= Text.IO.readFile)
