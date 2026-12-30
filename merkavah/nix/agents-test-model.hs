@@ -22,10 +22,13 @@ main = do
     withProgram (agent "goose" []) \restartGoose -> withProgram (agent "goat" [("TOLD", "Go.")]) \_ -> serve 8397 \asked -> do
         let says = (`Text.isInfixOf` asked.text)
         case resultsOf asked of
-            _ | says "You are the goose." -> pure if
-                | says "Are you back?" -> Last
-                | says "nine eggs" -> Say
-                | otherwise -> Call "tell me \"goat\" \"There are nine eggs.\""
+            _
+                | says "You are the goose." ->
+                    pure
+                        if
+                            | says "Are you back?" -> Last
+                            | says "nine eggs" -> Say
+                            | otherwise -> Call "tell me \"goat\" \"There are nine eggs.\""
             [] -> pure (Call (once "any (.runs)" <> "tell me \"goose\" \"How many eggs?\""))
             [found] -> do
                 expect (("goose, " <> pen <> ", runs, ") `Text.isInfixOf` found) found
