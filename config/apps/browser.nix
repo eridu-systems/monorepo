@@ -305,6 +305,16 @@ let
     })();
   '';
 
+  # A middle click still opens a link: that is the default of `auxclick`.
+  qutebrowserNoMiddlePaste = pkgs.writeTextDir "no-middle-paste.js" ''
+    // ==UserScript==
+    // @name        no-middle-paste
+    // @include     *
+    // @run-at      document-start
+    // ==/UserScript==
+    addEventListener("mouseup", (e) => e.button === 1 && e.preventDefault(), true);
+  '';
+
   # Firefox's chrome, in the theme's greys. It is registered from the store by
   # the autoconfig script below rather than copied into the profile as
   # userChrome.css, so nothing here depends on a writeable $HOME.
@@ -860,7 +870,7 @@ in
 
       # qutebrowser reads userscripts only from its XDG data and config dirs
       _scripts_dirs = greasemonkey._scripts_dirs
-      greasemonkey._scripts_dirs = lambda: _scripts_dirs() + ['${qutebrowserUserscripts}']
+      greasemonkey._scripts_dirs = lambda: _scripts_dirs() + ['${qutebrowserUserscripts}', '${qutebrowserNoMiddlePaste}']
     ''}";
   };
 }
