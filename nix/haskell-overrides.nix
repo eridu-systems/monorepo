@@ -29,6 +29,10 @@ let
     in
     lib.mapAttrs (name: root: package name root (import (root + "/package.nix") pkgs)) {
       dub = ../dub;
+      facetious = ../facetious;
+      haskcord = ../haskcord;
+      kushim = ../kushim;
+      nisaba = ../nisaba;
     };
 in
 ours true self
@@ -36,8 +40,6 @@ ours true self
   # The same for tests, whose changes rebuild less: no interface has the body of a function.
   unoptimised = lib.fix (unoptimised: ours false (self // unoptimised));
   hasStaticLibraries = true;
-  # Structured text and queries of it, under merkavah and in agents' REPLs.
-  nisaba = own "nisaba" ../nisaba { };
   # A Haskell REPL, which sessions are. Two at once need more memory than a small builder has: only one with much has the feature.
   replumb =
     (haskellLib.addBuildTools (import ../replumb/nix/programs.nix pkgs) (own "replumb" ../replumb { }))
@@ -45,15 +47,11 @@ ours true self
       { requiredSystemFeatures = [ "big-parallel" ]; };
   # What its sessions tell the programs that show them.
   replumb-wire = own "replumb-wire" ../replumb/wire { };
-  # Connections between the programs, under each that has any.
-  facetious = own "facetious" ../facetious { };
-  # Ledgers of events, under merkavah's channels.
-  kushim = own "kushim" ../kushim { };
-  # Discord, under merkavah.
-  haskcord = own "haskcord" ../haskcord { };
   # Haskell sessions in a process of their own: what reaches one, which does without GHC, and the process, a dynamic executable as replumb-session is.
   replumb-client = own "replumb-client" ../replumb/client { };
   replumb-daemon = haskellLib.enableSharedExecutables (own "replumb-daemon" ../replumb/daemon { });
+  # The program that serves Haskell sessions to them. It is a dynamic executable: a static one makes the interpreter load a second copy of every library.
+  replumb-session = haskellLib.enableSharedExecutables (own "replumb-session" ../replumb/session { });
   # What hekhal's windows are made of, under hekhal and the programs that are windows.
   hekhal-core = own "hekhal-core" ../hekhal/core {
     harfbuzz = pkgs.callPackage ../hekhal/nix/harfbuzz.nix { };
@@ -71,8 +69,6 @@ ours true self
       sdl3 = pkgs.callPackage ../hekhal/nix/sdl3.nix { };
     }
   );
-  # The program that serves Haskell sessions to them. It is a dynamic executable: a static one makes the interpreter load a second copy of every library.
-  replumb-session = haskellLib.enableSharedExecutables (own "replumb-session" ../replumb/session { });
   # callCabal2nix runs it during evaluation. The unstable one has another Cabal, and so a second copy of the set to evaluate.
   cabal2nix-unstable = pkgs.buildPackages.cabal2nix-unwrapped;
   # Its library imports QuickCheck, bounded below 2.17, which the haskell-updates pin has; pkgs.shellcheck (writeShellApplication's check) is built from it.

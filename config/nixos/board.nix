@@ -46,7 +46,7 @@ in
       wants = [ "network-online.target" ];
       unitConfig.RequiresMountsFor = directory;
       serviceConfig = {
-        ExecStart = "${lib.getExe' (pkgs.haskell.lib.justStaticExecutables kushim.packages.x86_64-linux.default) "kushim"} ${directory}/ledger.db ${config.services.board.address} ${config.services.board.guests}";
+        ExecStart = "${lib.getExe' kushim.packages.x86_64-linux.default.programs.kushim "kushim"} ${directory}/ledger.db ${config.services.board.address} ${config.services.board.guests}";
         User = "board";
         Group = "board";
         WorkingDirectory = directory;

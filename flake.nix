@@ -56,15 +56,15 @@
 
       projects = {
         dub = import ./nix/project.nix pkgs [ "dub" ];
-        facetious = project ./facetious { inherit pkgs; };
-        haskcord = project ./haskcord { inherit pkgs; };
+        facetious = import ./nix/project.nix pkgs [ "facetious" ];
+        haskcord = import ./nix/project.nix pkgs [ "haskcord" ];
         hekhal = project ./hekhal { inherit pkgs; };
-        kushim = project ./kushim { inherit pkgs; };
+        kushim = import ./nix/project.nix pkgs [ "kushim" ];
         merkavah = project ./merkavah {
           inherit pkgs;
           inherit (projects.hekhal.packages.${system}) hk;
         };
-        nisaba = project ./nisaba { inherit pkgs; };
+        nisaba = import ./nix/project.nix pkgs [ "nisaba" ];
         relayer = project ./relayer { inherit pkgs; };
         replumb = project ./replumb { inherit pkgs; };
         config = configWith ./config/example;
