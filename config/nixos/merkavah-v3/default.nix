@@ -115,6 +115,8 @@ let
           KillMode = "process";
           Slice = "agents.slice";
           MemoryMax = "2G";
+          # what takes too much is mostly its session, whose end is a call's failure and not the agent's
+          OOMPolicy = "continue";
           NoNewPrivileges = true;
           # its own, and one that stays, as its session's process does: that of PrivateTmp goes when the unit ends
           BindPaths = map (at: "${parent}/${name}/.cache/tmp:${at}") [
