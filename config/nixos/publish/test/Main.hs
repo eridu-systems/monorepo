@@ -45,7 +45,8 @@ withStand against action = withSystemTempDirectory "publish" \directory -> do
     told <- newIORef []
     readBy <- newIORef []
     failures <- newIORef 0
-    signer <- (<> "signing-key") . (<> "/") <$> getEnv "SIGNER"
+    let signer = directory </> "signing-key"
+    runProcess_ (proc "ssh-keygen" ["-q", "-t", "ed25519", "-N", "", "-f", signer])
     public' <- Text.strip . Text.pack . Char8.unpack <$> ByteString.readFile (signer <> ".pub")
     let repository = Repository{directory = directory </> "publish.git", source = (directory </> "main", "refs/heads/main"), signingKey = signer, remotes = [directory </> "public", directory </> "mirror"]}
         publisher = Publisher{repository, state = directory </> "judged", leaks = leaksIn repository secrets rules, reads = \made' -> modifyIORef readBy (<> [made']) >> against made', tell = \text -> modifyIORef told (<> [text])}
@@ -112,7 +113,7 @@ main =
                     commit stand "two" [("b", "2")]
                     (hash, _) <- prepare stand.publisher
                     withStand (const (pure [])) \other -> do
-                        let elsewhere = other.publisher{repository = other.publisher.repository{source = (stand.directory </> "main", "refs/heads/first")}} :: Publisher
+                        let elsewhere = other.publisher{repository = other.publisher.repository{source = (stand.directory </> "main", "refs/heads/first"), signingKey = stand.publisher.repository.signingKey}} :: Publisher
                         prepare elsewhere >>= publish elsewhere . fst
                         (again, _) <- prepare elsewhere{repository = elsewhere.repository{source = (stand.directory </> "main", "refs/heads/main")}}
                         again @?= hash

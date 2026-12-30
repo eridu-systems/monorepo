@@ -1,15 +1,40 @@
-# The programs of ./default.nix, whose tests run when they are built, from a set that has merkavah's packages.
-packages:
-(packages.callCabal2nix "eridu-feedback" ./. { }).override (previous: {
-  mkDerivation =
-    arguments:
-    previous.mkDerivation (
-      arguments
-      // {
-        enableLibraryProfiling = false; # merkavah's have none
-        doHaddock = false;
-        doCheck = true;
-        preCheck = "export LC_ALL=C.UTF-8";
-      }
-    );
-})
+# What people and agents say of our software, received and kept.
+_: {
+  depends = [
+    "bytestring"
+    "containers"
+    "dub"
+    "http-types"
+    "iproute"
+    "kushim"
+    "merkavah"
+    "serialise"
+    "text"
+    "time"
+    "wai"
+  ];
+  extensions = [ "DeriveAnyClass" ];
+  programs = {
+    feedback-append.directory = ./append;
+    feedback-server = {
+      directory = ./serve;
+      depends = [
+        "network"
+        "warp"
+      ];
+    };
+  };
+  tests.depends = [
+    "async"
+    "directory"
+    "facetious"
+    "filepath"
+    "haskcord"
+    "http-client"
+    "merkavah-here"
+    "tasty"
+    "tasty-hunit"
+    "temporary"
+    "warp"
+  ];
+}

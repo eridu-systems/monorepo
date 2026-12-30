@@ -29,9 +29,19 @@ let
     in
     lib.mapAttrs (name: root: package name root (import (root + "/package.nix") pkgs)) {
       dub = ../dub;
+      eridu-feedback = ../config/nixos/feedback;
+      eridu-merge-runner = ../config/nixos/merge-runner;
+      eridu-publish = ../config/nixos/publish;
+      eridu-secrets = ../config/nixos/secrets;
+      eridu-workers = ../config/nixos/merkavah-v3/workers;
       facetious = ../facetious;
       haskcord = ../haskcord;
       kushim = ../kushim;
+      merkavah = ../merkavah;
+      merkavah-app = ../merkavah/app;
+      merkavah-hekhal = ../merkavah/hekhal;
+      merkavah-here = ../merkavah/here;
+      merkavah-mcp = ../merkavah/mcp;
       nisaba = ../nisaba;
       relayer = ../relayer;
     };
@@ -53,6 +63,12 @@ ours true self
   replumb-daemon = haskellLib.enableSharedExecutables (own "replumb-daemon" ../replumb/daemon { });
   # The program that serves Haskell sessions to them. It is a dynamic executable: a static one makes the interpreter load a second copy of every library.
   replumb-session = haskellLib.enableSharedExecutables (own "replumb-session" ../replumb/session { });
+  # It fills more memory than a small builder gives all its builds: only one with much has the feature.
+  hekhal =
+    (haskellLib.addBuildTools (import ../hekhal/nix/programs.nix pkgs) (
+      own "hekhal" ../hekhal { vterm = pkgs.libvterm-neovim; }
+    )).overrideAttrs
+      { requiredSystemFeatures = [ "big-parallel" ]; };
   # What hekhal's windows are made of, under hekhal and the programs that are windows.
   hekhal-core = own "hekhal-core" ../hekhal/core {
     harfbuzz = pkgs.callPackage ../hekhal/nix/harfbuzz.nix { };
@@ -77,9 +93,41 @@ ours true self
   # Its hasSubDirectories test counts a directory's links, which btrfs keeps at 1: the library is fine, the check fails wherever a set is built from source rather than fetched.
   easy-file = haskellLib.dontCheck super.easy-file;
   # 0.3.0.2 doesn't build against openapi3 3.2.5 (its InsOrdHashMap moved); 0.3.0.3 does, and isn't in the pin's Hackage snapshot.
-  autodocodec-openapi3 = self.callHackageDirect {
-    pkg = "autodocodec-openapi3";
-    ver = "0.3.0.3";
-    sha256 = "0nsvb3bfc47nvba0bf1aml7wdc1bnhkcgmcqi96bx4l0873aqj30";
-  } { };
+  # As cabal2nix writes it, which would run during the evaluation.
+  autodocodec-openapi3 = self.callPackage (
+    {
+      mkDerivation,
+      aeson,
+      autodocodec,
+      base,
+      insert-ordered-containers,
+      lens,
+      mtl,
+      openapi3,
+      scientific,
+      text,
+      unordered-containers,
+    }:
+    mkDerivation {
+      pname = "autodocodec-openapi3";
+      version = "0.3.0.3";
+      src = pkgs.fetchzip {
+        url = "mirror://hackage/autodocodec-openapi3-0.3.0.3/autodocodec-openapi3-0.3.0.3.tar.gz";
+        sha256 = "0nsvb3bfc47nvba0bf1aml7wdc1bnhkcgmcqi96bx4l0873aqj30";
+      };
+      libraryHaskellDepends = [
+        aeson
+        autodocodec
+        base
+        insert-ordered-containers
+        lens
+        mtl
+        openapi3
+        scientific
+        text
+        unordered-containers
+      ];
+      license = lib.licenses.mit;
+    }
+  ) { };
 }

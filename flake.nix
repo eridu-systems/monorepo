@@ -60,10 +60,7 @@
         haskcord = import ./nix/project.nix pkgs [ "haskcord" ];
         hekhal = project ./hekhal { inherit pkgs; };
         kushim = import ./nix/project.nix pkgs [ "kushim" ];
-        merkavah = project ./merkavah {
-          inherit pkgs;
-          inherit (projects.hekhal.packages.${system}) hk;
-        };
+        merkavah = project ./merkavah { inherit pkgs; };
         nisaba = import ./nix/project.nix pkgs [ "nisaba" ];
         relayer = project ./relayer { inherit pkgs; };
         replumb = project ./replumb { inherit pkgs; };

@@ -230,6 +230,17 @@ let
       { eridu.deploy.from = agentsHost; }
     ];
   };
+  # the Haskell packages of the services
+  project =
+    import ../nix/project.nix
+      (merkavah.legacyPackages.x86_64-linux.callPackage ({ pkgs }: pkgs) { })
+      [
+        "eridu-feedback"
+        "eridu-merge-runner"
+        "eridu-publish"
+        "eridu-secrets"
+        "eridu-workers"
+      ];
 in
 flake-utils.lib.eachSystem [ "x86_64-linux" ] (system: {
   formatter = pkgs.nixfmt-tree;
@@ -241,7 +252,8 @@ flake-utils.lib.eachSystem [ "x86_64-linux" ] (system: {
       flake-check = pkgs.callPackage ./nixos/flake-check.nix { };
       ur-installer-iso = self.nixosConfigurations.ur-installer.config.system.build.isoImage;
     };
-  checks = {
+  tests = project.tests.${system};
+  checks = project.checks.${system} // {
     # eridu's CI builds this, so mattock and adze substitute it (CACHE.md)
     inherit (apps.mattock) hekhal hk;
     ssh-hybrid = import ./tests/ssh-hybrid.nix { inherit pkgs; };

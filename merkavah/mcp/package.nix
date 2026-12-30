@@ -1,0 +1,45 @@
+# MCP servers for agents: their tools as functions of the Haskell session, and what they push as events.
+_: {
+  depends = [
+    "aeson"
+    "array"
+    "async"
+    "bytestring"
+    "case-insensitive"
+    "containers"
+    "crypton"
+    "directory"
+    "facetious"
+    "filepath"
+    "http-client"
+    "http-client-tls"
+    "http-types"
+    "kushim"
+    "merkavah"
+    "merkavah-here"
+    "network"
+    "network-uri"
+    "nisaba"
+    "process"
+    "ram"
+    "replumb"
+    "replumb-client"
+    "scientific"
+    "serialise"
+    "stm"
+    "text"
+    "time"
+    "transformers"
+    "unix"
+    "websockets"
+  ];
+  extensions = [ "DeriveAnyClass" ];
+  tests.depends = [
+    "tasty"
+    "tasty-hunit"
+    "temporary"
+    "wai"
+    "wai-websockets"
+    "warp"
+  ];
+}

@@ -1,5 +1,11 @@
-# The tests of ./library.nix, without which no system is built that has its programs. None of these waits for them.
-{ lib, merkavah, ... }:
+# The tests of what a system has of ours, without which none is built. No program waits for them.
+{ merkavah, ... }:
 {
-  system.checks = lib.catAttrs "checked" (import ./library.nix merkavah.lib.sessionPackages);
+  system.checks = map (name: merkavah.legacyPackages.x86_64-linux.unoptimised.${name}.tested) [
+    "eridu-feedback"
+    "eridu-merge-runner"
+    "eridu-publish"
+    "eridu-secrets"
+    "eridu-workers"
+  ];
 }

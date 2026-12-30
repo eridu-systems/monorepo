@@ -4,6 +4,7 @@
   config,
   lib,
   pkgs,
+  merkavah,
   ...
 }:
 let
@@ -11,7 +12,7 @@ let
   state = "/data/secrets";
   runtime = "/run/secrets-proxy";
   certificates = "${runtime}/certificates.pem";
-  proxy = pkgs.callPackage ./package.nix { };
+  proxy = merkavah.legacyPackages.x86_64-linux.eridu-secrets.programs.secret;
   # A browser has no network but the sockets it is given. The proxy knows its user by whose process this is.
   wayOf = name: "secrets-browser-${name}";
   wayIn = name: "/run/secrets-browser/${name}/proxy.sock";

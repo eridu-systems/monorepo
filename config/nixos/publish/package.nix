@@ -1,21 +1,29 @@
-# The library of `publish`, whose tests run when it is built.
-pkgs: packages:
-(packages.callCabal2nix "eridu-publish" ./. { }).override (previous: {
-  mkDerivation =
-    arguments:
-    previous.mkDerivation (
-      arguments
-      // {
-        enableLibraryProfiling = false; # merkavah's have none
-        doHaddock = false;
-        testToolDepends = [
-          pkgs.gitMinimal
-          pkgs.gitleaks
-          pkgs.gnutar
-          pkgs.gzip
-          pkgs.openssh
-        ];
-        preCheck = "export RULES=${./rules.toml} LC_ALL=C.UTF-8 SIGNER=$PWD; ssh-keygen -q -t ed25519 -N '' -f signing-key";
-      }
-    );
-})
+# The library of `publish`.
+pkgs: {
+  depends = [
+    "aeson"
+    "autodocodec"
+    "bytestring"
+    "containers"
+    "directory"
+    "filepath"
+    "merkavah"
+    "temporary"
+    "text"
+    "typed-process"
+  ];
+  tests = {
+    depends = [
+      "tasty"
+      "tasty-hunit"
+    ];
+    path = [
+      pkgs.gitMinimal
+      pkgs.gitleaks
+      pkgs.gnutar
+      pkgs.gzip
+      pkgs.openssh
+    ];
+    environment.RULES = ./rules.toml;
+  };
+}

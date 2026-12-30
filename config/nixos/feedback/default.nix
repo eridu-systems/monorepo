@@ -9,7 +9,7 @@
 }:
 let
   mesh = config.networking.wireguardMesh;
-  package = import ./package.nix merkavah.lib.sessionPackages;
+  inherit (merkavah.legacyPackages.x86_64-linux.eridu-feedback) programs;
   directory = config.users.users.board.home;
   ledger = "${directory}/ledger.db";
   socket = "/run/feedback-append.socket";
@@ -49,7 +49,7 @@ in
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
     serviceConfig = confined // {
-      ExecStart = "${package}/bin/feedback-server ${mesh.address} ${toString (import ./port.nix)} ${socket}";
+      ExecStart = "${programs.feedback-server}/bin/feedback-server ${mesh.address} ${toString (import ./port.nix)} ${socket}";
       User = "feedback";
       Group = "feedback";
       Restart = "always";
@@ -80,7 +80,7 @@ in
     # a stranger doesn't start it
     requisite = [ "board.service" ];
     serviceConfig = confined // {
-      ExecStart = "${package}/bin/feedback-append ${ledger}";
+      ExecStart = "${programs.feedback-append}/bin/feedback-append ${ledger}";
       User = "board";
       Group = "board";
       StandardInput = "socket";
