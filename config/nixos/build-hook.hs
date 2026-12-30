@@ -230,11 +230,11 @@ forward from to = do
 
 -- * Building here
 
--- | The answer for a build that is this machine's to do: a heavy one, which is one that needs a feature, waits for its turn, and a light one while the machine is busy. Nix asks about one derivation at a time, and all others wait meanwhile, so nothing waits for long here.
+-- | The answer for a build that is this machine's to do: a heavy one, which is one that needs a feature of the machine and not only of its nix, waits for its turn, and a light one while the machine is busy. Nix asks about one derivation at a time, and all others wait meanwhile, so nothing waits for long here.
 buildOn :: Hook -> Request -> IO ByteString
 buildOn hook request
     | not request.slotHere || null hook.config.turn = pure "decline"
-    | null request.features = do
+    | null features = do
         -- those who go first have the threads
         busy <- if isJust hook.goesFirst then pure False else isBusy hook
         pure if busy then "postpone" else "decline"
@@ -247,7 +247,8 @@ buildOn hook request
         writeIORef hook.turn (if come then Nothing else Just turn)
         pure if come then "decline" else "postpone"
   where
-    size = maximum [Map.findWithDefault hook.config.heavyBuild feature hook.config.sizes | feature <- request.features]
+    size = maximum [Map.findWithDefault hook.config.heavyBuild feature hook.config.sizes | feature <- features]
+    features = filter (/= "ca-derivations") request.features
 
 -- | Waits long enough for a turn that comes at once, as nix asks again only after 5 s.
 enqueue :: Hook -> Int -> IO Turn
