@@ -1,20 +1,24 @@
-# Claude Code with the text it injects into the model's requests taken out ("claude-code-patch.py" says what, and fails the build
-# when the pinned version no longer has the code it patches), as its user, relayer or merkavah, needs it.
+# Claude Code with the text it injects into the model's requests taken out (claude-code-patch.hs says what, and fails the build
+# when the pinned version no longer has the code it patches), as relayer needs it.
 {
+  pkgs,
   stdenv,
-  python3,
   claude-code,
-  user,
 }:
 stdenv.mkDerivation {
-  pname = "claude-code-for-${user}";
+  pname = "claude-code-patched";
   inherit (claude-code) version;
   dontUnpack = true;
-  nativeBuildInputs = [ python3 ];
+  nativeBuildInputs = [
+    (import ./program.nix pkgs "claude-code-patch" {
+      main = ./claude-code-patch.hs;
+      libraries = p: [ p.temporary ];
+    })
+  ];
   dontFixup = true;
   installPhase = ''
     install -D ${claude-code}/bin/claude $out/bin/claude
-    python3 ${./claude-code-patch.py} ${user} $out/bin/claude
+    claude-code-patch $out/bin/claude
   '';
   # Every module runs from its bytecode: the one miss is Bun's own, in the unpatched executable too.
   doInstallCheck = true;

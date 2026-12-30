@@ -8,7 +8,6 @@ let
   claude-code-unpatched = pkgs.callPackage ../nix/claude-code.nix { };
   claude-code = pkgs.callPackage ../nix/claude-code-patched.nix {
     claude-code = claude-code-unpatched;
-    user = "relayer";
   };
   hp = pkgs.haskellPackages;
   hiedbShellHook = ''

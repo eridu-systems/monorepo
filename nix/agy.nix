@@ -2,7 +2,7 @@
 # https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json), with relayer's `Conversation.decodedVersion`.
 # Check it with relayer's tests, whose `AgySpec` runs this binary.
 #
-# The binary is patched (`agy-patches.py`, which says what each patch does and fails the build when a byte it patches isn't
+# The binary is patched (`agy-patches.hs`, which says what each patch does and fails the build when a byte it patches isn't
 # the one it expects, as in another version it won't be): the CLI gives each MCP tool call 180 seconds unless the server's
 # configuration says otherwise, which the servers an ACP client passes (`session/new`'s `mcpServers`) can't have, and
 # `mcp_config.json`'s `timeoutSeconds` is not used for them; and it makes a request of its own for a conversation's title, tells
@@ -13,7 +13,7 @@
   stdenv,
   fetchurl,
   autoPatchelfHook,
-  python3,
+  pkgs,
 }:
 stdenv.mkDerivation rec {
   pname = "antigravity-cli";
@@ -26,12 +26,12 @@ stdenv.mkDerivation rec {
   sourceRoot = ".";
   nativeBuildInputs = [
     autoPatchelfHook
-    python3
+    (import ./program.nix pkgs "agy-patches" { main = ./agy-patches.hs; })
   ];
   dontStrip = true;
   installPhase = ''
     install -D antigravity $out/bin/agy
-    python3 ${./agy-patches.py} $out/bin/agy
+    agy-patches $out/bin/agy
   '';
   meta = {
     description = "Google's Antigravity CLI, the Gemini subscription's coding agent";

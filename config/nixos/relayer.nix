@@ -53,7 +53,7 @@ in
     claude = lib.mkOption {
       type = lib.types.package;
       default = relayer.packages.${system}.claude-code;
-      description = "The Claude Code CLI that relayer runs: the pinned copy, patched so that it adds no text to what the model is sent (`nix/claude-code-patch.py` says what).";
+      description = "The Claude Code CLI that relayer runs: the pinned copy, patched so that it adds no text to what the model is sent (`nix/claude-code-patch.hs` says what).";
     };
 
     agy = lib.mkOption {
