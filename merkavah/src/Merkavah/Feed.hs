@@ -23,6 +23,7 @@ module Merkavah.Feed (
     refresh,
 ) where
 
+import Codec.Serialise (Serialise)
 import Control.Monad (guard, join, unless, void)
 import Data.Aeson (FromJSON, ToJSON, decodeStrictText)
 import Data.Aeson.Text (encodeToLazyText)
@@ -63,7 +64,7 @@ reading sources = Reader{sources, talk = silence}
 
 -- | A line of a feed, and the names of the messages that it is about.
 data Offer = Offer {line :: Text, messages :: [Text]}
-    deriving (Eq, Generic, FromJSON, ToJSON)
+    deriving (Eq, Generic, FromJSON, ToJSON, Serialise)
 
 -- | Reads what is new, and keeps what the agent is to be told of it at the time.
 refresh :: Ledger -> Mark -> Choice -> Moment -> Reader -> IO Reader
