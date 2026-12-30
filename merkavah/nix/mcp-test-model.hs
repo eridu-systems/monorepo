@@ -8,12 +8,13 @@ import Data.Text qualified as Text
 import FakeMessages
 import System.Directory (doesFileExist, getFileSize)
 import System.Environment (getArgs, getEnv)
+import System.Process (proc)
 
 main :: IO ()
 main = do
-    program <- getArgs
+    [program] <- getArgs
     killed <- newIORef False
-    withProgram program \restart -> serve 8398 \asked -> do
+    withProgram (proc program []) \restart -> serve 8398 \asked -> do
         let results = resultsOf asked
         before <- readIORef killed
         if

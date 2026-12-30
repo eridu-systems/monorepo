@@ -313,6 +313,7 @@ in
   };
   checks.x86_64-linux = {
     agent = pkgs.callPackage ./nix/agent-test.nix { inherit (self.lib) agent; };
+    agents = pkgs.callPackage ./nix/agents-test.nix { inherit (self.lib) agent; };
     mcp = pkgs.callPackage ./nix/mcp-test.nix { inherit (self.lib) agent; };
     become = pkgs.callPackage ./nix/become-test.nix { inherit (self.lib) agent; };
     rewind = pkgs.callPackage ./nix/rewind-test.nix { haskellPackages = sessionPackages; };

@@ -1,7 +1,8 @@
 -- | What an agent says to others, for its statements. What is only for Discord or for channels is in "Merkavah.Discord" and "Merkavah.Channel".
-module Merkavah.Talk (tell, ask, reply, react, conversation) where
+module Merkavah.Talk (agents, Listed (..), tell, ask, reply, react, conversation) where
 
 import Control.Monad (void)
+import Data.List (partition)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Kushim (Ledger, Mark (..))
@@ -12,8 +13,15 @@ import Merkavah.Discord.Internal qualified as Discord
 import Merkavah.Event (asked)
 import Merkavah.Me (Me (..), asMe)
 import Merkavah.Moment (now)
+import Merkavah.Roster (Listed (..), roster)
 import Merkavah.Run qualified as Run
 import Replumb.Client (Display)
+
+-- | The other agents on your ledger, for 'tell': those that run, and the ten closed last, which hear you once somebody goes on with them.
+agents :: Me -> IO [Listed]
+agents me = asMe me \ledger own -> do
+    (running, closed) <- partition (.runs) . filter ((/= own.name) . (.name)) <$> roster ledger
+    pure (running <> take 10 closed)
 
 -- | Says something to another agent, which wakes it, by its name on your ledger. A picture in it, @![the goat](goat.png)@ or by the name you saw it under, @![](ref:3f9a2c17)@, is sent along. After the ref, @#xywh=percent:50,0,50,50@ is a part of a picture, @#t=10,20@ of a sound or a video, and @#:~:text=nine sacks@ words of any event. @![](mark:tasks)@ is what the mark points at.
 tell :: Me -> Mark -> Text -> IO ()

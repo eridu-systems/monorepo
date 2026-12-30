@@ -20,6 +20,7 @@ import Merkavah.Agent
 import Merkavah.Conversation (isResting)
 import Merkavah.Event
 import Merkavah.Moment (Moment, now)
+import Merkavah.Roster (enlist)
 import Merkavah.Run (ledgerPath, ownBranch, withOwnLedger)
 import Merkavah.View (difference)
 import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, removeFile, renameFile)
@@ -37,7 +38,7 @@ merkavah agent = do
     own <- ownBranch
     mayBecome <- isJust <$> lookupEnv "MERKAVAH_MAIN"
     let Agent start' = if mayBecome then agent <> becoming own else agent
-    withOwnLedger path start'
+    withOwnLedger path \ledger -> enlist ledger own >> start' ledger
 
 -- | Where an agent's `main.hs` is, the command that compiles it as GHC does, and the directory for what that makes.
 data Program = Program {source, compiler, built :: FilePath}

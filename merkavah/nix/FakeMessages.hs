@@ -1,4 +1,4 @@
--- | A fake Messages API for the checks of an agent's program (./agent-test.nix, ./become-test.nix, ./mcp-test.nix), and the program.
+-- | A fake Messages API for the checks of an agent's program (./agent-test.nix, ./agents-test.nix, ./become-test.nix, ./mcp-test.nix), and the program.
 module FakeMessages (Asked (..), Answer (..), serve, (!), encoded, resultsOf, withProgram, killSession, expect) where
 
 import Control.Concurrent (newEmptyMVar, putMVar, takeMVar)
@@ -88,10 +88,10 @@ resultsOf asked = [withoutDate (contentOf (block ! "content")) | message <- item
         | otherwise = text
 
 -- | Runs the program meanwhile. The action is given what kills it, does something, and starts it again.
-withProgram :: [String] -> ((IO () -> IO ()) -> IO a) -> IO a
-withProgram command action = do
+withProgram :: CreateProcess -> ((IO () -> IO ()) -> IO a) -> IO a
+withProgram program action = do
     running <- newIORef Nothing
-    let start = spawnProcess (concat (take 1 command)) (drop 1 command) >>= writeIORef running . Just
+    let start = createProcess program >>= \(_, _, _, process) -> writeIORef running (Just process)
         kill =
             readIORef running >>= mapM_ \process -> do
                 getPid process >>= mapM_ (signalProcess sigKILL)

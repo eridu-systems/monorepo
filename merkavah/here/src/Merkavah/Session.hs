@@ -12,7 +12,10 @@ import Data.Text qualified as Text
 import Kushim (Mark (..))
 import Merkavah.Me (Me (..))
 import Merkavah.Memory.Search (Around (..), Hit (..))
+import Merkavah.Moment (shown)
+import Merkavah.Roster (Listed (..))
 import Merkavah.Run (withOwnLedger)
+import Merkavah.Standing (Doing (..), Standing (..))
 import Replumb.Display (Display (..), ToDisplay (..))
 import Replumb.Files (Path (..), only, pwd)
 import Replumb.Haskell (Name (..), Namespace (Modules))
@@ -42,6 +45,17 @@ leave modules = for_ modules \name -> void (try @REPLFailure (unscope (Name (Jus
 
 instance ToDisplay Hit where
     toDisplay hit = pure (Plain (hit.header <> "\n  " <> hit.excerpt))
+
+instance ToDisplay Listed where
+    toDisplay one = pure (Plain (Text.intercalate ", " ([one.name] <> [Text.pack directory | Just directory <- [one.directory]] <> (if one.runs then "runs" : foldMap (pure . doing . (.doing)) one.standing else ["closed"]) <> foldMap (pure . shown) one.at) <> foldMap ((": " <>) . brief) (one.standing >>= (.on))))
+      where
+        doing = \case
+            Working -> "at work"
+            Waiting _ what -> "waits for " <> brief what
+            Resting -> "at rest"
+            Asking question -> "asks " <> brief question
+            Stuck why -> "stuck: " <> brief why
+        brief text = let line = Text.unwords (Text.words text) in if Text.length line > 100 then Text.take 99 line <> "…" else line
 
 instance ToDisplay Around where
     toDisplay found = do

@@ -98,6 +98,7 @@ library
     Merkavah.Replumb
     Merkavah.Replumb.Kept
     Merkavah.Teleport
+    Merkavah.Roster
     Merkavah.Run
     Merkavah.Skills
     Merkavah.Standing
@@ -272,6 +273,7 @@ test-suite merkavah-spec
     PointingSpec
     RedditSpec
     RefusalsSpec
+    RosterSpec
     SavedSpec
     ScreenSpec
     SearchSpec

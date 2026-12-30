@@ -25,6 +25,7 @@ import PDFSpec qualified
 import PointingSpec qualified
 import RedditSpec qualified
 import RefusalsSpec qualified
+import RosterSpec qualified
 import SavedSpec qualified
 import ScreenSpec qualified
 import SearchSpec qualified
@@ -76,6 +77,7 @@ main =
             , PointingSpec.tests
             , RedditSpec.tests
             , RefusalsSpec.tests
+            , RosterSpec.tests
             , SavedSpec.tests
             , ScreenSpec.tests
             , SearchSpec.tests

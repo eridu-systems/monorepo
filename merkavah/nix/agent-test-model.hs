@@ -15,13 +15,14 @@ import Network.HTTP.Types (status200)
 import Network.Wai (responseLBS)
 import Network.Wai.Handler.Warp qualified as Warp
 import System.Environment (getArgs)
+import System.Process (proc)
 
 main :: IO ()
 main = do
-    program <- getArgs
+    [program] <- getArgs
     kills <- newIORef (0 :: Int)
     withAsync (Warp.runSettings (Warp.setHost "127.0.0.1" (Warp.setPort 8398 Warp.defaultSettings)) \_ respond -> respond (responseLBS status200 [("content-type", "text/plain")] page)) \_ ->
-        withProgram program \restart -> serve 8399 \asked -> do
+        withProgram (proc program []) \restart -> serve 8399 \asked -> do
             killed <- readIORef kills
             let results = resultsOf asked
                 call = pure . Call
