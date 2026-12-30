@@ -23,8 +23,8 @@ import Merkavah.Agent (awaitOn, onBranch)
 import Merkavah.Channel.Internal qualified as Channel
 import Merkavah.Event (known)
 import Merkavah.Feedback (send)
-import Merkavah.Me (meOn)
 import Merkavah.Inference.UserAgent (userAgent)
+import Merkavah.Me (meOn)
 import Merkavah.Moment (now)
 import Merkavah.Picture (targetsIn)
 import Network.HTTP.Client qualified as HTTP

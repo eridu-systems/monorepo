@@ -137,11 +137,12 @@ changed kind name text = onBoard \own at say all' -> do
 
 -- | Gives the action the agent's name, the time, what puts a text on the board as an event, with the files in it, and the tasks there.
 onBoard :: (Text -> Moment -> ((Text -> Event) -> Text -> IO Ref) -> [Task] -> IO a) -> IO a
-onBoard action = current >>= \me -> asMe me \ledger Mark{name = own} -> do
-    at <- now
-    withOwnLedger "@board" \shared -> do
-        let say event text = embedded me.fileAt ledger text >>= whole ledger >>= \it -> post shared ledger (event it) (Kushim.extend board)
-        onBranch shared board (Kushim.query mempty) >>= action own at say . tasksIn
+onBoard action =
+    current >>= \me -> asMe me \ledger Mark{name = own} -> do
+        at <- now
+        withOwnLedger "@board" \shared -> do
+            let say event text = embedded me.fileAt ledger text >>= whole ledger >>= \it -> post shared ledger (event it) (Kushim.extend board)
+            onBranch shared board (Kushim.query mempty) >>= action own at say . tasksIn
 
 -- | The newest task that has this name, or these words in it.
 called :: [Task] -> Text -> IO Task
