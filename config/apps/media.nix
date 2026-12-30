@@ -93,6 +93,12 @@
           audio-pitch-correction=%2%no
           gapless-audio=yes
           prefetch-playlist=yes
+
+          # a file by itself ends
+          [playlist]
+          profile-cond=get("playlist-count", 0) > 1
+          profile-restore=copy
+          loop-playlist=inf
         '';
       }}";
     };
