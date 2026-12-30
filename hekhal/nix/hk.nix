@@ -1,9 +1,11 @@
 # hekhal in a window, as `hk` and `hekhal`: the program of a configuration, whose `main` may import `libraries`, with its fonts (./fonts.nix), what a shell does before it starts, and a program for the sessions of this machine, whose statements may import the libraries of `interpreter`, a GHC with replumb out of `sessionPackages`, which is of ../../nix/interpreter.nix. `try-window` is for a machine that nobody has tried it on.
 {
+  lib,
   runCommand,
   makeBinaryWrapper,
   callPackage,
   stdenv,
+  elfutils,
 }:
 let
   window = callPackage ./window.nix { };
@@ -30,9 +32,11 @@ let
     ]
     ++ libraries packages
   );
+  # GHC's runtime links elfutils, which takes curl and OpenSSL along to fetch debug information. The path without that is as long.
   program = runCommand "hk-program" { nativeBuildInputs = [ compiler ]; } ''
     mkdir -p $out/bin objects
     ghc -XGHC2024 -XOverloadedStrings -XOverloadedRecordDot -Wall -Werror -threaded "-with-rtsopts=-A64m -I0 -xn -N2" -outputdir objects -o $out/bin/hk ${main}
+    sed -i 's|${lib.getLib elfutils}|${lib.getLib (elfutils.override { enableDebuginfod = false; })}|g' $out/bin/hk
   '';
   libdir = "${interpreter}/lib/ghc-${sessionPackages.ghc.version}/lib";
   hk = window {
@@ -54,6 +58,7 @@ runCommand "hk"
     disallowedRequisites = [
       haskellPackages.ghc
       stdenv.cc.cc
+      (lib.getLib elfutils)
     ];
   }
   ''
