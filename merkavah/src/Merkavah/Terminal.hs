@@ -20,7 +20,7 @@ import Merkavah.Moment (Moment (..), instant, since)
 import Merkavah.Projection (lastRequest)
 import Merkavah.Replumb (sourceOf)
 import Merkavah.Run (tell)
-import Merkavah.Tool (unanswered, unfinished)
+import Merkavah.Tool (openCalls)
 import System.Console.Haskeline (Settings (..), defaultSettings, getExternalPrint, getInputLine, outputStrLn, runInputT, withRunInBase)
 import System.IO (hIsTerminalDevice, stdout)
 import System.Timeout (timeout)
@@ -93,7 +93,7 @@ busy =
         Nothing -> pure Nothing
         Just sent -> do
             ends <- Kushim.query (Kushim.links ".request" sent.ref <> ofKind ".answered")
-            open <- (<>) <$> unanswered sent.ref <*> unfinished
+            open <- openCalls
             deaths <- Kushim.query (Kushim.since sent.ref <> ofKind ".died")
             pure case ends of
                 _ | not (null deaths) -> Nothing

@@ -21,7 +21,7 @@ data Model = Model
     -- ^ Runs before each request that a conversation or a fold makes, and holds that back until it is done. What it waits for it says with what it is given, and a conversation's branch has that until the request.
     }
 
--- | What becomes of a call that runs long, by what the model at this endpoint can take. A change between the last two takes effect when a request is rewritten.
+-- | What becomes of a call that still runs when the agent is woken, by what the model at this endpoint can take. A change between the last two takes effect when a request is rewritten.
 data LateResults
     = -- | The turn waits for it.
       Unsupported

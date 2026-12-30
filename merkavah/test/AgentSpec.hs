@@ -34,8 +34,10 @@ import Merkavah
 import Merkavah.Agent (awaitOn)
 import Merkavah.Alarm qualified as Alarm
 import Merkavah.Channel.Internal qualified as Channel
+import Merkavah.Conversation (isResting)
 import Merkavah.Discord.Internal qualified as Discord
 import Merkavah.Event hiding (asked, ended, running)
+import Merkavah.Event qualified as Event
 import Merkavah.Feed qualified as Feed
 import Merkavah.Feed.Talk qualified as Talk
 import Merkavah.Inference qualified as Inference
@@ -284,6 +286,115 @@ tests =
                         [_, second, third] <- map conversationOf <$> seen
                         assertBool "the call isn't said to be running" ("Still running." `Text.isInfixOf` shown second)
                         assertBool "the late answer isn't there" ("Touchdown." `Text.isInfixOf` shown third)
+        , testCase "calls side by side are answered in one request, once the slowest is done, and until then the agent doesn't rest" $
+            withLedger \ledger -> do
+                replies <- answers [Stream (stream [calling "a" "one", calling "b" "slow", calling "c" "three"]), Stream (stream [saying "Done."])]
+                withReplies replies \url seen -> do
+                    landed <- newEmptyMVar
+                    running ledger (nammu url (\code -> if "slow" `Text.isInfixOf` code then takeMVar landed else pure "Quick.")) do
+                        tell ledger "nammu" "ninshubur" "Go."
+                        ended ledger "nammu" 1
+                        happens ledger "result" 2
+                        threadDelay 500_000
+                        length <$> seen >>= (@?= 1)
+                        onLedger ledger "nammu" isResting >>= (@?= False)
+                        putMVar landed "Slow."
+                        ended ledger "nammu" 2
+                        onLedger ledger "nammu" isResting >>= (@?= True)
+                        [_, second] <- map (shown . conversationOf) <$> seen
+                        (Text.count "Quick." second, Text.count "Slow." second, Text.count "Still running." second) @?= (2, 1, 0)
+        , testCase "a late result wakes the agent, also while another call of the same answer goes on" $
+            withLedger \ledger -> do
+                let build = callingWith "haskell" "b" (Aeson.object ["code" .= ("build" :: Text), "later" .= True])
+                replies <- answers [Stream (stream [calling "a" "look", build]), Stream (stream [saying "I wait."]), Stream (stream [saying "I see."])]
+                withReplies replies \url seen -> do
+                    looked <- newEmptyMVar
+                    running ledger (nammu url (\code -> if "look" `Text.isInfixOf` code then takeMVar looked else threadDelay 60_000_000 >> pure "")) do
+                        tell ledger "nammu" "ninshubur" "Go."
+                        ended ledger "nammu" 2
+                        happens ledger "running" 2
+                        putMVar looked "A goat."
+                        ended ledger "nammu" 3
+                        happens ledger "running" 2
+                        [_, second, third] <- map conversationOf <$> seen
+                        assertBool "the late answer isn't there" ("A goat." `Text.isInfixOf` shown (drop (length second) third) && second `isPrefixOf` third)
+        , testCase "a late result that comes during an answer is in the request after it" $
+            withLedger \ledger -> do
+                replies <- answers [Stream (stream [calling "a" "launch"]), Stream (stream [saying "It's on its way."]), Stream (stream [saying "It landed."])]
+                begun <- newEmptyMVar
+                landed <- newEmptyMVar
+                let during sent = do
+                        reply <- replies sent
+                        let isSecond = "Still running." `Text.isInfixOf` shown (conversationOf sent) && not ("Touchdown." `Text.isInfixOf` shown (conversationOf sent))
+                        reply <$ when isSecond (putMVar landed "Touchdown." >> happens ledger "result" 1)
+                withReplies during \url seen ->
+                    running ledger (nammu url (\_ -> putMVar begun () >> takeMVar landed)) do
+                        tell ledger "nammu" "ninshubur" "Launch it."
+                        takeMVar begun
+                        tell ledger "nammu" "ninshubur" "How is it going?"
+                        ended ledger "nammu" 3
+                        [_, second, third] <- map conversationOf <$> seen
+                        assertBool "the late answer isn't there" ("Touchdown." `Text.isInfixOf` shown (drop (length second) third) && second `isPrefixOf` third)
+        , testCase "a call that goes on while the agent is stopped is answered once, whether its stub was sent or not" $
+            for_ [False, True] \isSent -> withLedger \ledger -> do
+                replies <- answers ([Stream (stream [calling "a" "launch"])] <> [Stream (stream [saying "It's on its way."]) | isSent] <> [Stream (stream [saying "It landed."])])
+                withReplies replies \url seen -> do
+                    begun <- newEmptyMVar
+                    landed <- newEmptyMVar
+                    let before = if isSent then 2 else 1
+                    running ledger (nammu url (\_ -> putMVar begun () >> threadDelay 60_000_000 >> pure "")) do
+                        tell ledger "nammu" "ninshubur" "Launch it."
+                        takeMVar begun
+                        when isSent (tell ledger "nammu" "ninshubur" "How is it going?")
+                        ended ledger "nammu" before
+                    running ledger (agentUsing (Just <$> takeMVar landed) (Folding.past (small url)) (small url) (\_ -> assertFailure "it runs again")) do
+                        threadDelay 500_000
+                        length <$> seen >>= (@?= before)
+                        putMVar landed "Touchdown."
+                        ended ledger "nammu" (before + 1)
+                    kinds <- branchKinds ledger "nammu"
+                    (length (filter (== "running") kinds), length (filter (== "result") kinds)) @?= (if isSent then 1 else 0, 1)
+                    assertBool "the answer isn't there" . ("Touchdown." `Text.isInfixOf`) . shown . conversationOf . last =<< seen
+        , testCase "an agent that was stopped between a result and the request with it makes that once, whether the result is late or not" $
+            for_ [(1, False), (2, True)] \(allowed, isLate) -> withLedger \ledger -> do
+                replies <- answers ([Stream (stream [calling "a" "launch"])] <> [Stream (stream [saying "It's on its way."]) | isLate] <> [Stream (stream [saying "It landed."])])
+                withReplies replies \url seen -> do
+                    count <- newIORef (0 :: Int)
+                    begun <- newEmptyMVar
+                    landed <- newEmptyMVar
+                    let held _ = atomicModifyIORef' count (\so -> (so + 1, so)) >>= \so -> when (so >= allowed) (threadDelay 60_000_000)
+                    running ledger (agentOf (small url){before = held} (\_ -> putMVar begun () >> takeMVar landed)) do
+                        tell ledger "nammu" "ninshubur" "Launch it."
+                        takeMVar begun
+                        when isLate (tell ledger "nammu" "ninshubur" "How is it going?")
+                        ended ledger "nammu" allowed
+                        putMVar landed "Touchdown."
+                        happens ledger "result" 1
+                    length <$> seen >>= (@?= allowed)
+                    running ledger (nammu url (\_ -> assertFailure "it runs again")) do
+                        ended ledger "nammu" (allowed + 1)
+                        threadDelay 300_000
+                        requests <- map (shown . conversationOf) <$> seen
+                        map (Text.count "Touchdown.") requests @?= replicate allowed 0 <> [1]
+        , testCase "a ledger whose last call got its stub before the request goes on with that" $
+            withLedger \ledger -> do
+                replies <- answers [Stream (stream [calling "a" "launch"]), Stream (stream [saying "It's on its way."]), Stream (stream [saying "It landed."])]
+                withReplies replies \url seen -> do
+                    begun <- newEmptyMVar
+                    landed <- newEmptyMVar
+                    running ledger (nammu url (\_ -> putMVar begun () >> threadDelay 60_000_000 >> pure "")) do
+                        tell ledger "nammu" "ninshubur" "Launch it."
+                        takeMVar begun
+                        ended ledger "nammu" 1
+                    [call] <- onLedger ledger "nammu" (Kushim.query (ofKind "call"))
+                    at <- now
+                    _ <- Kushim.transact ledger (Kushim.extend "nammu" (Event.running call.ref "a" at "Still running."))
+                    running ledger (agentUsing (Just <$> takeMVar landed) (Folding.past (small url)) (small url) (\_ -> assertFailure "it runs again")) do
+                        ended ledger "nammu" 2
+                        putMVar landed "Touchdown."
+                        ended ledger "nammu" 3
+                    happens ledger "running" 1
+                    map (Text.count "Touchdown." . shown . conversationOf) <$> seen >>= (@?= [0, 0, 1])
         , testCase "a model that takes no late results is asked again only once the call has ended" $
             withLedger \ledger -> do
                 replies <- answers [Stream (stream [calling "a" "launch"]), Stream (stream [saying "It landed."])]
@@ -471,8 +582,8 @@ tests =
                 unread = [passing earlier "#a\nb" "Ada" False, passing today "#a\nb" "Ada" True] <> [passing today "#busy" by False | by <- ["Ada", "Enki", "Nanna", "Enlil", "Ada"]] <> [passing today ("#" <> Text.show number) "Enki" False | number <- [1 .. 8 :: Int]]
             Text.lines (Listening.unreadIn today unread)
                 @?= ["#a b: 2 since " <> Moment.shown earlier <> ", by Ada, 1 with your name in them"]
-                    <> ["#" <> Text.show number <> ": 1 since " <> clock <> ", by Enki" | number <- reverse [2 .. 8 :: Int]]
-                    <> ["and 2 more places"]
+                <> ["#" <> Text.show number <> ": 1 since " <> clock <> ", by Enki" | number <- reverse [2 .. 8 :: Int]]
+                <> ["and 2 more places"]
             Listening.unreadIn today (take 7 unread) @?= "#a b: 2 since " <> Moment.shown earlier <> ", by Ada, 1 with your name in them\n#busy: 5 since " <> clock <> ", by Ada, Enki, Nanna and 1 more"
         , testCase "of a ledger with channels one hears what calls one on any mark, with what was said on that line before it and for a while after it, once, and what came while one was down" $
             withLedger \ledger -> withLedger \board -> do
@@ -749,9 +860,13 @@ agentOf :: Model -> (Text -> IO Text) -> Mark -> Agent
 agentOf chosen = agentWith (Folding.past chosen) chosen
 
 agentWith :: Projection -> Model -> (Text -> IO Text) -> Mark -> Agent
-agentWith remembered chosen evaluate = prompt [("prompt", "You are Nammu.")] <> conversation chosen tool (prompted remembered)
+agentWith = agentUsing (pure Nothing)
+
+-- | The same, with what a call that an earlier run began comes to.
+agentUsing :: IO (Maybe Text) -> Projection -> Model -> (Text -> IO Text) -> Mark -> Agent
+agentUsing resumed remembered chosen evaluate = prompt [("prompt", "You are Nammu.")] <> conversation chosen tool (prompted remembered)
   where
-    tool = Tool.Tool{name = "haskell", description = "Runs code.", schema = Aeson.object ["type" .= ("object" :: Text)], whileRunning = \_ -> "Still running.", opened = \_ _ use -> use Tool.Calls{run = \_ arguments -> (Tool.Answer False []) <$> evaluate (shown arguments), resume = \_ -> pure Nothing, forget = \_ _ -> pure ()}}
+    tool = Tool.Tool{name = "haskell", description = "Runs code.", schema = Aeson.object ["type" .= ("object" :: Text)], whileRunning = \_ -> "Still running.", opened = \_ _ use -> use Tool.Calls{run = \_ arguments -> (Tool.Answer False []) <$> evaluate (shown arguments), resume = \_ -> fmap (Tool.Answer False []) <$> resumed, forget = \_ _ -> pure ()}}
 
 running :: Ledger -> (Mark -> Agent) -> IO a -> IO a
 running ledger agent action = let Agent start = agent "nammu" in withAsync (start ledger) \_ -> action
@@ -762,6 +877,10 @@ onLedger ledger branch reading = Kushim.transact ledger (Kushim.lookup branch >>
 -- | The kinds of its events, but for what it is made of.
 branchKinds :: Ledger -> Mark -> IO [Text]
 branchKinds ledger branch = filter (`notElem` ["part", ".tool"]) . map (.event.kind) <$> onLedger ledger branch (Kushim.query mempty)
+
+-- | Waits until the branch has so many events of the kind.
+happens :: Ledger -> Text -> Int -> IO ()
+happens ledger kind count = void (within (awaitOn ledger "nammu" (guard . (== count) . length <$> Kushim.query (ofKind kind))))
 
 -- | Waits until so many requests on the branch have been answered and the agent rests.
 ended :: Ledger -> Mark -> Int -> IO ()

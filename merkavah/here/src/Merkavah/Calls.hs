@@ -13,15 +13,15 @@ import Merkavah.Agent (onBranch)
 import Merkavah.Event (callIn, linked, newEvent, stop)
 import Merkavah.Me (Me, asMe)
 import Merkavah.Replumb (sourceOf)
-import Merkavah.Tool (unfinished)
+import Merkavah.Tool (openCalls)
 import Merkavah.Word (has, word)
 import Replumb.Display (Display)
 import Replumb.Introspection (currentInput, runInput)
 
--- | Stops a statement that is still running, given by the name that its first answer has.
+-- | Stops a statement that is still running, given by the name of its call.
 stopCall :: Me -> Text -> IO ()
 stopCall me name = asMe me \ledger own -> do
-    running <- onBranch ledger own unfinished
+    running <- onBranch ledger own openCalls
     case filter ((== name) . word) (Map.keys running) of
         call : _ -> void (Kushim.transact ledger (Kushim.extend own (stop call)))
         [] -> ioError (userError ("nothing of the name " <> Text.unpack name <> " is running"))

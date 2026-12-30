@@ -202,7 +202,7 @@ note = newEvent "note" []
 result :: Ref -> Text -> Moment -> Bool -> Bool -> [(Text, Text)] -> Text -> Event
 result ref name at late isFailed more = newEvent "result" ([(".call", written ref), (".id", name)] <> [("call", word ref) | late] <> [("failed", "yes") | isFailed] <> more <> timed at)
 
--- | The call has no answer yet, and the model goes on without: its 'result' will be a late one. The text is what the model is told.
+-- | The stub of a call that has no result as a request is made, right before that: its 'result' will be a late one. The text is what the model is told.
 running :: Ref -> Text -> Moment -> Text -> Event
 running ref name at = newEvent "running" ([(".call", written ref), (".id", name)] <> timed at)
 

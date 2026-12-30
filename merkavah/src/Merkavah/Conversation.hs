@@ -4,7 +4,10 @@ module Merkavah.Conversation (conversation, isResting, requestOf, send) where
 import Control.Concurrent.Async (race_)
 import Control.Exception (displayException, try)
 import Control.Monad (forever, unless, void)
+import Data.Aeson (Value (..))
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (for_, toList)
+import Data.Functor ((<&>))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
 import Data.Text (Text)
@@ -15,7 +18,7 @@ import Kushim qualified
 import Merkavah.Agent
 import Merkavah.Event
 import Merkavah.Feed (tellFeed)
-import Merkavah.Inference (Coming (..), InferenceFailed (..), Request (..), Response (..), Stop (Truncated), Usage (..), askedToWait, inferEach, takesFiles, wait)
+import Merkavah.Inference (Call (..), Coming (..), InferenceFailed (..), Request (..), Response (..), Stop (Truncated), Usage (..), askedToWait, inferEach, takesFiles, wait)
 import Merkavah.Inference qualified as Inference
 import Merkavah.Listening (tellUnread)
 import Merkavah.Model (EffortChange (..), LateResults (..), Model (..))
@@ -27,25 +30,30 @@ import Merkavah.Tool (Tool (..), answering, unanswered)
 import Merkavah.View (estimate, messages)
 import Merkavah.Viewing (fitted, looked)
 
--- | Asks the model, whose requests are what the projection makes of the branch, and runs the calls of its tool. A turn starts with a 'woken' and goes on until the model answers without a call.
+-- | Asks the model, whose requests are what the projection makes of the branch, and runs the calls of its tool. A turn starts with a 'woken' and goes on until the model answers without a call. It waits for the calls of an answer, unless something wakes the agent or one has the argument `later` as true.
 --
 -- What to do next is read from the ledger each time, so that an agent that was killed goes on where it was.
 conversation :: Model -> Tool -> Projection -> Mark -> Agent
-conversation model tool projection branch = answering model.lateResults tool branch <> Agent (\ledger -> declare ledger >> forever (step ledger))
+conversation model tool projection branch = answering tool branch <> Agent (\ledger -> declare ledger >> forever (step ledger))
   where
     step ledger =
-        awaitOn ledger branch next >>= \case
+        awaitOn ledger branch ready >>= \case
             (_, Send) -> onBranch ledger branch (toList <$> previousRequest) >>= mapM_ (send model ledger branch)
             (_, Break request') -> conclude ledger branch request' (BrokeOff "the agent stopped") Nothing Nothing
-            (_, Ask{}) -> do
+            _ -> do
                 model.before (saying ledger)
                 -- by now there may be more to ask with
-                awaitOn ledger branch next >>= \case
+                awaitOn ledger branch ready >>= \case
                     -- the projection may wait for folds, which move the branch
-                    (end, Ask{anew, begins}) -> do
+                    (end, Ask{anew, begins, open}) -> do
                         isTold <- (||) <$> tellUnread ledger branch end <*> if begins then tellFeed ledger branch end else pure False
-                        unless isTold (whileAt ledger branch end (ask model tool.name projection anew ledger branch end))
+                        unless isTold (whileAt ledger branch end (ask model tool projection anew open ledger branch end))
                     _ -> pure ()
+    ready =
+        next <&> \case
+            Just Await -> Nothing
+            Just Ask{open} | model.lateResults == Unsupported, not (Map.null open) -> Nothing
+            other -> other
     -- once, also if the agent was stopped since
     saying ledger what = do
         at <- now
@@ -74,17 +82,19 @@ data Next
       Send
     | -- | Nothing more will come of the answer to the request, of which there is some.
       Break Ref
-    | -- | Make the next request, anew if this one can't be answered, which may begin a turn.
-      Ask {anew, begins :: Bool}
+    | -- | The turn goes on once its calls have their results, or at a wake.
+      Await
+    | -- | Make the next request, anew if this one can't be answered, which may begin a turn, with a stub for each open call.
+      Ask {anew, begins :: Bool, open :: Map.Map Ref Text}
 
 -- | Whether the turn is over: there is nothing to do, and no call that it waits for.
 isResting :: Transaction RO Bool
-isResting = (&&) . isNothing <$> next <*> (lastRequest >>= maybe (pure True) (fmap Map.null . unanswered . (.ref)))
+isResting = isNothing <$> next
 
 next :: Transaction RO (Maybe Next)
 next =
     lastRequest >>= \case
-        Nothing -> fmap (const Ask{anew = False, begins = True}) . listToMaybe <$> Kushim.query (Kushim.oldest 1 (ofKind ".woken"))
+        Nothing -> fmap (const Ask{anew = False, begins = True, open = Map.empty}) . listToMaybe <$> Kushim.query (Kushim.oldest 1 (ofKind ".woken"))
         Just request' -> do
             ends <- Kushim.query (Kushim.links ".request" request'.ref <> ofKind ".answered")
             outputs <- outputsOf request'.ref
@@ -95,12 +105,15 @@ next =
                     | null outputs -> Just Send
                     | otherwise -> Just (Break request'.ref)
                 Just ending
-                    | not (Map.null open) -> Nothing
-                    | Rejected _ <- ending -> if isWoken || known ".keep" request' /= Just "0" then Just Ask{anew = True, begins = isWoken} else Nothing
-                    | unfinished ending || any ((== "call") . (.event.kind)) outputs -> Just Ask{anew = False, begins = False}
-                    | isWoken -> Just Ask{anew = False, begins = True}
+                    | not (Map.null open || isWoken || any isLater (mapMaybe callIn outputs)) -> Just Await
+                    | Rejected _ <- ending -> if isWoken || known ".keep" request' /= Just "0" then Just Ask{anew = True, begins = isWoken, open} else Nothing
+                    | unfinished ending || any ((== "call") . (.event.kind)) outputs -> Just Ask{anew = False, begins = False, open}
+                    | isWoken -> Just Ask{anew = False, begins = True, open}
                     | otherwise -> Nothing
   where
+    isLater call = case call.arguments of
+        Object fields -> KeyMap.lookup "later" fields == Just (Bool True)
+        _ -> False
     unfinished = \case
         BrokeOff _ -> True
         Stopped Truncated -> True
@@ -109,9 +122,9 @@ next =
 outputsOf :: Ref -> Transaction RO [Entry]
 outputsOf request' = Kushim.query (Kushim.links ".request" request' <> ofKinds outputKinds)
 
--- | Appends the next request, if the branch still ends at the event.
-ask :: Model -> Text -> Projection -> Bool -> Ledger -> Mark -> Ref -> IO ()
-ask model called projection anew ledger branch end = do
+-- | Appends the next request, after a stub for each of the open calls, if the branch still ends at the event.
+ask :: Model -> Tool -> Projection -> Bool -> Map.Map Ref Text -> Ledger -> Mark -> Ref -> IO ()
+ask model tool projection anew open ledger branch end = do
     (before, used) <- Kushim.transact ledger do
         Kushim.at end
         before <- previousRequest
@@ -120,7 +133,7 @@ ask model called projection anew ledger branch end = do
     at <- now
     let next' isAnew = Kushim.transact ledger do
             Kushim.at end
-            toolsNow <- map fst . Map.elems . Map.filter (\(_, one) -> one.name == called || one == wait && model.lateResults == Native) <$> newestTools
+            toolsNow <- map fst . Map.elems . Map.filter (\(_, one) -> one.name == tool.name || one == wait && model.lateResults == Native) <$> newestTools
             let fresh = (\all' -> (model.effort, toolsNow, 0, all')) <$> projection []
             case before of
                 Just session
@@ -148,7 +161,9 @@ ask model called projection anew ledger branch end = do
     chosen <- next' (anew || cold) >>= looking
     heavy <- tooHeavy chosen
     (effort, tools, keep, new) <- if heavy then next' True >>= looking else pure chosen
-    void (appendAfter ledger branch end (void (Kushim.extend branch (request at model.name effort tools keep (map (.ref) new)))))
+    void $ appendAfter ledger branch end do
+        stubs <- traverse (\(call, callID) -> Kushim.extend branch (running call callID at (tool.whileRunning call))) (Map.toList open)
+        void (Kushim.extend branch (request at model.name effort tools keep (map (.ref) new <> stubs)))
 
 -- | When the model last read the request, by all that says what the API counted for it.
 cacheUsed :: Session -> Transaction RO Moment

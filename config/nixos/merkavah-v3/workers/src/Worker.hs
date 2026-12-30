@@ -13,7 +13,7 @@ import Merkavah.Event
 import Merkavah.Inference (Stop (Refused, Truncated))
 import Merkavah.Projection (lastRequest)
 import Merkavah.Run (withForks)
-import Merkavah.Tool (unfinished)
+import Merkavah.Tool (openCalls)
 
 data Outcome
     = Said Text
@@ -56,7 +56,7 @@ conclusion =
             ends <- Kushim.query (Kushim.links ".request" request'.ref <> ofKind ".answered")
             outputs <- Kushim.query (Kushim.links ".request" request'.ref <> ofKinds outputKinds)
             woken' <- Kushim.query (Kushim.oldest 1 (Kushim.since request'.ref <> ofKind ".woken"))
-            open <- unfinished
+            open <- openCalls
             told' <- Kushim.query (Kushim.newest 1 (ofKind "told"))
             questions <- Kushim.query (foldMap (Kushim.since . (.ref)) told' <> ofKind ".asked")
             let concluding text = if null questions then Said text else Asked (Text.intercalate "\n\n" (map (.event.text) questions))
