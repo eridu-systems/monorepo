@@ -29,8 +29,8 @@ import Facetious (Address (UnixSocket), Connection, ConnectionFailure, Identity,
 import Kushim (Entry (..), Ledger, Mark (..), Ref (..), ofKind)
 import Kushim qualified
 import Merkavah.Agent (onBranch)
-import Merkavah.Inference (Part (..), Rich)
 import Merkavah.Discord.Internal qualified as Discord
+import Merkavah.Inference (Part (..), Rich)
 import Merkavah.Inference qualified as Inference
 import Merkavah.Moment (now)
 import Merkavah.Picture (stored)
