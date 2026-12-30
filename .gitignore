@@ -1,5 +1,6 @@
 result
 .hie
+.compiled
 .hiedb
 __pycache__
 .run-tests

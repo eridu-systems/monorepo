@@ -55,7 +55,7 @@
         flake;
 
       projects = {
-        dub = project ./dub { inherit pkgs; };
+        dub = import ./nix/project.nix pkgs [ "dub" ];
         facetious = project ./facetious { inherit pkgs; };
         haskcord = project ./haskcord { inherit pkgs; };
         hekhal = project ./hekhal { inherit pkgs; };
@@ -114,6 +114,14 @@
       legacyPackages.${system} = {
         config = projects.config.legacyPackages.${system};
         merkavah = projects.merkavah.legacyPackages.${system};
+        # Scripts that run the tests of a project, whose arguments are tasty's.
+        tests = lib.mapAttrs (
+          project: flake:
+          pkgs.symlinkJoin {
+            name = "${project}-tests";
+            paths = lib.attrValues (flake.tests.${system} or { });
+          }
+        ) projects;
       };
       inherit (projects.merkavah) lib;
       inherit (projects.config) formatter nixosConfigurations;

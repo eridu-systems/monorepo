@@ -17,10 +17,25 @@ let
         )
       )
     );
+  # Those that ./modules builds.
+  ours =
+    optimise: scope:
+    let
+      package = import ./modules {
+        inherit pkgs optimise scope;
+        haskellPackages = self;
+        static = self.hasStaticLibraries;
+      };
+    in
+    lib.mapAttrs (name: root: package name root (import (root + "/package.nix") pkgs)) {
+      dub = ../dub;
+    };
 in
-{
-  # The library under replumb, and so under all that is built on replumb: here, as every set that has replumb needs it.
-  dub = own "dub" ../dub { };
+ours true self
+// {
+  # The same for tests, whose changes rebuild less: no interface has the body of a function.
+  unoptimised = lib.fix (unoptimised: ours false (self // unoptimised));
+  hasStaticLibraries = true;
   # Structured text and queries of it, under merkavah and in agents' REPLs.
   nisaba = own "nisaba" ../nisaba { };
   # A Haskell REPL, which sessions are. Two at once need more memory than a small builder has: only one with much has the feature.

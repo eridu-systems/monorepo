@@ -17,7 +17,8 @@
 
 ```sh
 nix build .#hekhal                                       # one project
-cd kushim && nix develop ..#kushim -c cabal test all     # its tests
+nix build .#checks.x86_64-linux.dub-spec                 # its tests
+nix develop .#dub -c compile                             # GHC alone, which is quicker for a look at the errors
 ```
 
 A project's `README.md` says what it is, and the top of its main module how it is used.

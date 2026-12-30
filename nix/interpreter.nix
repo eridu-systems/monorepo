@@ -39,6 +39,7 @@ pkgs.haskellPackages.override (previous: {
       # The build tools come from this set too: with the stock GHC among them (as `nativeGhc`),
       # it shadows the slim one on PATH and every library is compiled against the stock boot packages.
       buildHaskellPackages = final;
+      hasStaticLibraries = false;
       ghcWithPackages = super.ghcWithPackages.override {
         installDocumentation = false;
         postBuild = ''

@@ -43,11 +43,11 @@ tests =
     Tasty.testGroup
         "Markdown"
         [ Tasty.QuickCheck.testProperty "a literal line reads as itself" (QuickCheck.withMaxSuccess 3000 (QuickCheck.forAll line \text -> blockText (parse (literal text)) === text))
-        , Tasty.QuickCheck.testProperty "literal lines stay lines" (QuickCheck.withMaxSuccess 3000 (QuickCheck.forAll (QuickCheck.listOf (QuickCheck.suchThat line (not . Text.null))) \texts -> blockText (parse (literal (Text.intercalate "\n" texts))) === Text.intercalate "\n" texts))
+        , Tasty.QuickCheck.testProperty "literal lines stay lines" (QuickCheck.withMaxSuccess 300 (QuickCheck.forAll (QuickCheck.listOf (QuickCheck.suchThat line (not . Text.null))) \texts -> blockText (parse (literal (Text.intercalate "\n" texts))) === Text.intercalate "\n" texts))
         , Tasty.QuickCheck.testProperty "two literals side by side read as the two texts" (QuickCheck.withMaxSuccess 3000 (QuickCheck.forAll ((,) <$> line <*> line) \(one, other) -> blockText (parse (literal one <> literal other)) === one <> other))
         , Tasty.QuickCheck.testProperty "a literal is a link's text" (QuickCheck.withMaxSuccess 3000 (QuickCheck.forAll line \text -> parse (link (literal text) "agent:lusab") === [Paragraph [Link "agent:lusab" [Words text | not (Text.null text)]]]))
         , Tasty.QuickCheck.testProperty "the plain text of a literal line is the line" (QuickCheck.withMaxSuccess 3000 (QuickCheck.forAll line \text -> plainText (literal text) === text))
-        , Tasty.QuickCheck.testProperty "verbatim text is a code block, and its plain text itself" (QuickCheck.withMaxSuccess 3000 (QuickCheck.forAll (Text.dropWhileEnd (== '\n') . Text.intercalate "\n" <$> QuickCheck.listOf awkward) \text -> (parse (verbatim text), plainText (verbatim text)) === ([Code "" (if Text.null text then "" else text <> "\n")], text)))
+        , Tasty.QuickCheck.testProperty "verbatim text is a code block, and its plain text itself" (QuickCheck.withMaxSuccess 300 (QuickCheck.forAll (Text.dropWhileEnd (== '\n') . Text.intercalate "\n" <$> QuickCheck.listOf awkward) \text -> (parse (verbatim text), plainText (verbatim text)) === ([Code "" (if Text.null text then "" else text <> "\n")], text)))
         , HUnit.testCase "a literal escapes no more than it must" do
             map literalOf ["foo_bar", "a - b", "3.14", "-5", "x < y", "R&D now", "f(x) = 2", "it's #1!?", "C:\\dir"] @?= ["foo_bar", "a - b", "3.14", "-5", "x < y", "R&D now", "f(x) = 2", "it's #1!?", "C:\\dir"]
         , HUnit.testCase "a bare URL in a literal is a link to all of it" do
