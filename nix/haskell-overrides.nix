@@ -38,9 +38,7 @@ in
   haskcord = own "haskcord" ../haskcord { };
   # Haskell sessions in a process of their own: what reaches one, which does without GHC, and the process, a dynamic executable as replumb-session is.
   replumb-client = own "replumb-client" ../replumb/client { };
-  replumb-daemon = haskellLib.enableSharedExecutables (
-    own "replumb-daemon" ../replumb/daemon { }
-  );
+  replumb-daemon = haskellLib.enableSharedExecutables (own "replumb-daemon" ../replumb/daemon { });
   # What hekhal's windows are made of, under hekhal and the programs that are windows.
   hekhal-core = own "hekhal-core" ../hekhal/core {
     harfbuzz = pkgs.callPackage ../hekhal/nix/harfbuzz.nix { };
@@ -59,9 +57,7 @@ in
     }
   );
   # The program that serves Haskell sessions to them. It is a dynamic executable: a static one makes the interpreter load a second copy of every library.
-  replumb-session = haskellLib.enableSharedExecutables (
-    own "replumb-session" ../replumb/session { }
-  );
+  replumb-session = haskellLib.enableSharedExecutables (own "replumb-session" ../replumb/session { });
   # callCabal2nix runs it during evaluation. The unstable one has another Cabal, and so a second copy of the set to evaluate.
   cabal2nix-unstable = pkgs.buildPackages.cabal2nix-unwrapped;
   # Its library imports QuickCheck, bounded below 2.17, which the haskell-updates pin has; pkgs.shellcheck (writeShellApplication's check) is built from it.

@@ -10,7 +10,9 @@ let
   compiler = haskellPackages.ghcWithPackages (packages: [ packages.merkavah ]);
   program = runCommand "rewind-test" { nativeBuildInputs = [ compiler ]; } ''
     mkdir -p $out/bin objects
-    ghc -XGHC2024 -XBlockArguments -XDuplicateRecordFields -XNamedFieldPuns -XNoFieldSelectors -XOverloadedRecordDot -XOverloadedStrings -Wall -Werror -threaded -dynamic -no-hs-main ${callPackage ./main.nix { } haskellPackages.ghc} -outputdir objects -o $out/bin/rewind-test ${./rewind-test/Main.hs}
+    ghc -XGHC2024 -XBlockArguments -XDuplicateRecordFields -XNamedFieldPuns -XNoFieldSelectors -XOverloadedRecordDot -XOverloadedStrings -Wall -Werror -threaded -dynamic -no-hs-main ${
+      callPackage ./main.nix { } haskellPackages.ghc
+    } -outputdir objects -o $out/bin/rewind-test ${./rewind-test/Main.hs}
   '';
   sessionWith =
     version: source:
