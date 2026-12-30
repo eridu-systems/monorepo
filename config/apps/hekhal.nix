@@ -201,6 +201,7 @@ in
   hk = lib.hiPrio (
     hekhal.lib.hk {
       inherit haskellPackages sessionPackages;
+      drivers = null;
       main = fill ./hekhal/Main.hs;
       libraries = packages: [
         packages.hekhal-replumb

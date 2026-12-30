@@ -12,6 +12,8 @@ in
   haskellPackages,
   main,
   fonts,
+  # null where the system always has its own, as NixOS does
+  drivers ? callPackage ./drivers.nix { },
   before ? "",
   libraries ? _: [ ],
   sessionLibraries ? _: [ ],
@@ -36,7 +38,7 @@ let
   hk = window {
     name = "hk";
     program = "${program}/bin/hk";
-    inherit fonts;
+    inherit fonts drivers;
     before = "export HEKHAL_SESSION=${session}\n" + before;
   };
   session = runCommand "replumb-session" { nativeBuildInputs = [ makeBinaryWrapper ]; } ''
