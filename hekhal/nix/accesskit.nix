@@ -10,5 +10,8 @@ rustPlatform.buildRustPackage {
     hash = "sha256-xGpvZ/KjQ+N8OciXluNNWGlFmtg1GYEmsaQrX5jcm98=";
   };
   cargoHash = "sha256-Gd3of5rAZxJjRgGhCNe+HKhRgJ5grOsQlr9d19Ryl+U=";
-  postInstall = "install -Dm644 include/accesskit.h $out/include/accesskit.h";
+  postInstall = ''
+    install -Dm644 include/accesskit.h $out/include/accesskit.h
+    rm $out/lib/libaccesskit.a
+  '';
 }
