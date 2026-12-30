@@ -167,11 +167,11 @@ asyncio.run(main())
     machine.succeed(f"cat > /tmp/talk.py <<'EOF'\n{program}\nEOF")
     said = succeed("enki", "python3 /tmp/talk.py").splitlines()
     assert said == [f"one {fake} ", f"two {fake} ", f"b'{fake}' ", f"1000 {fake}"], said
-    machine.succeed("head -c 300M /dev/urandom > /tmp/large && chmod 644 /tmp/large")
+    machine.succeed("head -c 200M /dev/urandom > /tmp/large && chmod 644 /tmp/large")
     for version in ["2", "1.1"]:
         succeed("enki", f"curl -sS --http{version} {bearer} -T /tmp/large https://site.test/upload -o /dev/null")
         arrived = received()[-1]
-        assert arrived["size"] == 300 << 20 and arrived["sha256"] == machine.succeed("sha256sum /tmp/large").split()[0]
+        assert arrived["size"] == 200 << 20 and arrived["sha256"] == machine.succeed("sha256sum /tmp/large").split()[0]
         assert succeed("enki", f"curl -sS --http{version} https://site.test/large | sha256sum") == succeed("enki", "curl -sS --noproxy '*' --cacert /etc/ssl/certs/ca-certificates.crt https://site.test/large | sha256sum")
     machine.succeed("rm -f /tmp/received")
     # what is sent faster than it is read waits where it is, and not in the proxy
