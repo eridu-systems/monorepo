@@ -8,6 +8,7 @@
 }:
 let
   cfg = config.services.publicGit;
+  mesh = config.networking.wireguardMesh;
   shell = pkgs.writeShellScript "public-git-shell" ''
     case $SSH_ORIGINAL_COMMAND in
       "git-receive-pack '${cfg.repository}'" | "git-upload-pack '${cfg.repository}'") exec ${pkgs.git}/bin/git-shell -c "$SSH_ORIGINAL_COMMAND" ;;
@@ -33,11 +34,9 @@ in
       isSystemUser = true;
       group = "public-git";
       useDefaultShell = true;
-      openssh.authorizedKeys.keys = [
-        ''restrict,from="${
-          config.networking.wireguardMesh.hosts.${agentsHost}.address
-        }",command="${shell}" ${cfg.key}''
-      ];
+      openssh.authorizedKeys.keys = map (
+        key: ''restrict,from="${mesh.hosts.${agentsHost}.address}",command="${shell}" ${key}''
+      ) [ cfg.key mesh.hostKeys.${agentsHost}.mldsa44-ed25519 ];
     };
     users.groups.public-git = { };
     programs.git.config = [ { safe.directory = cfg.repository; } ];

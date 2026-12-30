@@ -9,9 +9,15 @@ let
     name:
     pkgs.runCommand "host-key-${name}" { nativeBuildInputs = [ pkgs.openssh ]; } ''
       mkdir $out
-      ssh-keygen -q -t ed25519 -N "" -C ${name} -f $out/key
+      for type in ed25519 mldsa44-ed25519; do
+        ssh-keygen -q -t $type -N "" -C ${name} -f $out/$type
+      done
     '';
   keys = pkgs.lib.genAttrs [ "ur" "eridu" ] keyOf;
+  types = {
+    ed25519 = "/etc/ssh/ssh_host_ed25519_key";
+    mldsa44-ed25519 = "/etc/ssh/ssh_host_mldsa44_ed25519_key";
+  };
   compiler = merkavah.legacyPackages.x86_64-linux.ghcWithPackages (p: [
     p.aeson
     p.facetious
@@ -42,21 +48,18 @@ let
           hub = "eridu";
           hosts.ur.address = "192.168.1.2";
           hosts.eridu.address = "192.168.1.1";
-          hostKeys = lib.mapAttrs (_: key: { ed25519 = lib.trim (builtins.readFile "${key}/key.pub"); }) keys;
+          hostKeys = lib.mapAttrs (
+            _: key: lib.mapAttrs (type: _: lib.fileContents "${key}/${type}.pub") types
+          ) keys;
         };
         networking.firewall.enable = false;
         services.openssh = {
           enable = true;
-          hostKeys = [
-            {
-              type = "ed25519";
-              path = "/etc/ssh/ssh_host_ed25519_key";
-            }
-          ];
+          hostKeys = lib.mapAttrsToList (type: path: { inherit type path; }) types;
         };
         system.activationScripts.hostKey = ''
           mkdir -p /etc/ssh
-          install -m 600 ${keys.${name}}/key /etc/ssh/ssh_host_ed25519_key
+          ${lib.concatStrings (lib.mapAttrsToList (type: path: "install -m 600 ${keys.${name}}/${type} ${path}\n") types)}
         '';
       };
     };

@@ -138,9 +138,9 @@ in
           value = {
             isSystemUser = true;
             group = user host;
-            openssh.authorizedKeys.keys = [
-              ''restrict,from="${mesh.hosts.${host}.address}" ${mesh.hostKeys.${host}.ed25519}''
-            ];
+            openssh.authorizedKeys.keys = map (key: ''restrict,from="${mesh.hosts.${host}.address}" ${key}'') (
+              lib.attrValues mesh.hostKeys.${host}
+            );
           };
         }) keptHere
       );
