@@ -22,7 +22,7 @@ import Merkavah
 import Merkavah.Agent (awaitOn, onBranch)
 import Merkavah.Channel.Internal qualified as Channel
 import Merkavah.Event (known)
-import Merkavah.Feedback (send)
+import Merkavah.Feedback (feedback, send)
 import Merkavah.Inference.UserAgent (userAgent)
 import Merkavah.Me (meOn)
 import Merkavah.Moment (now)
