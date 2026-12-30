@@ -11,7 +11,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO.Utf8 qualified as Text.IO
 import Replumb.Command (command)
-import System.Directory (createDirectoryIfMissing, getCurrentDirectory, getPermissions, setCurrentDirectory, setOwnerExecutable, setPermissions)
+import System.Directory (createDirectoryIfMissing, getCurrentDirectory, getPermissions, removeFile, setCurrentDirectory, setOwnerExecutable, setPermissions)
 import System.Environment (getEnv, setEnv)
 import System.FilePath (takeDirectory, (</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -45,6 +45,13 @@ tests =
             test "kish" ""
             Text.IO.readFile (project </> "ran") >>= (@?= "goats\ngoats\nsacks\n")
             try (test "kish" "goose") >>= (@?= Left (Failed "No test of kish has \"goose\" in its name."))
+        , testCase "one that Nix builds has its suites from there" $ withProject \project -> do
+            removeFile (project </> "cabal.project")
+            setEnv "SHELL_OF" "kish"
+            test "kish" "goat"
+            Text.IO.readFile (project </> "ran") >>= (@?= "goats\n")
+            Text.IO.writeFile (project </> "wrong") "Goat.hs:3:1: error: a goose\n"
+            try (test "kish" "") >>= (@?= Left (Failed "Goat.hs:3:1: error: a goose\n"))
         , testCase "what doesn't compile is told without the progress" $ withProject \project -> do
             Text.IO.writeFile (project </> "wrong") "Goat.hs:3:1: error: a goose\n"
             try (test "kish" "") >>= (@?= Left (Failed "Goat.hs:3:1: error: a goose\n"))
@@ -57,7 +64,7 @@ running script = withSystemTempDirectory "suite" \directory -> Suite.run 1 (dire
 withProject :: (FilePath -> IO a) -> IO a
 withProject action = withSystemTempDirectory "building" \top -> do
     let project = top </> "kish"
-        programs = [("bin/nix", nix), ("bin/build-turn", ""), ("bin/cabal", cabal), ("kish/exe/count", ""), ("kish/goats", suite "goats"), ("kish/sacks", suite "sacks")]
+        programs = [("bin/nix", nix), ("bin/build-turn", ""), ("bin/cabal", cabal), ("kish/exe/count", ""), ("kish/goats", suite "goats"), ("kish/sacks", suite "sacks"), ("kish/cabal.project", "")]
     bash <- filter (/= '\n') <$> readProcess "sh" ["-c", "command -v bash"] ""
     for_ programs \(name, script) -> do
         let file = top </> name
@@ -72,7 +79,19 @@ withProject action = withSystemTempDirectory "building" \top -> do
         (\() -> setEnv "PATH" path >> setCurrentDirectory before)
         (\() -> action project)
   where
-    nix = "echo 'export NIX_BUILD_TOP=$(mktemp -d) SHELL_OF=kish'"
+    nix =
+        """
+        case $1 in
+          path-info) echo kish.drv ;;
+          build)
+            cd kish
+            if [ -e wrong ]; then printf 'error: Cannot build kish.drv\n  Last 1 log lines:\n  > ' >&2; cat wrong >&2; exit 1; fi
+            mkdir -p out/bin
+            cp goats sacks out/bin
+            echo "$PWD/out" ;;
+          *) echo 'export NIX_BUILD_TOP=$(mktemp -d) SHELL_OF=kish' ;;
+        esac
+        """
     cabal =
         """
         case $* in *--dry-run*) exit ;; esac
@@ -87,7 +106,7 @@ withProject action = withSystemTempDirectory "building" \top -> do
             "NAME"
             name
             """
-            [ "$SHELL_OF" = kish ] && command -v count > /dev/null || exit 3
+            [ "$SHELL_OF" = kish ] || exit 3
             case "$*" in *goose*) exit ;; *goat*) [ NAME = goats ] || exit 0 ;; esac
             echo NAME >> ran
             echo "All 1 tests passed (0.00s)"

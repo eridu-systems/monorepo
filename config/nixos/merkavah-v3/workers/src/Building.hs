@@ -7,19 +7,21 @@
 module Building (test, build, Failed (..)) where
 
 import Building.Suite qualified as Suite
-import Control.Exception (Exception (..), throwIO)
+import Control.Concurrent (newQSem, signalQSem, waitQSem)
+import Control.Concurrent.Async (forConcurrently)
+import Control.Exception (Exception (..), bracket_, throwIO)
 import Control.Monad (when)
 import Data.Aeson (FromJSON (..), eitherDecodeFileStrict, withObject, (.:), (.:?))
 import Data.Bifunctor (first)
 import Data.Either (partitionEithers)
 import Data.Foldable (for_)
 import Data.List (intercalate, nub)
-import Data.Maybe (catMaybes)
+import Data.Maybe (catMaybes, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO.Utf8 qualified as Text.IO
 import Replumb.Command (Command, CommandResult (..), capture, command, quote)
-import System.Directory (createDirectoryIfMissing, doesFileExist)
+import System.Directory (createDirectoryIfMissing, doesFileExist, listDirectory)
 import System.Exit (ExitCode (..))
 import System.FilePath (takeDirectory, (</>))
 
@@ -34,22 +36,41 @@ instance Exception Failed where
 test :: Text -> Text -> IO ()
 test project text = onBuilder ["test", project, text] do
     top <- Text.strip <$> said (command "git" ["rev-parse", "--show-toplevel"])
+    isCabal <- doesFileExist (Text.unpack top </> Text.unpack project </> "cabal.project")
+    outcomes <- if isCabal then testedWithCabal top project text else tested top project text
+    case partitionEithers outcomes of
+        ([], passed) | sum passed == 0 -> throwIO (Failed ("No test of " <> project <> " has " <> Text.pack (show text) <> " in its name."))
+        ([], _) -> pure ()
+        (failed, _) -> throwIO (Failed (Text.intercalate "\n" failed))
+
+-- | Runs the flake's scripts of the project's tests.
+tested :: Text -> Text -> Text -> IO [Either Text Int]
+tested top project text = do
+    scripts <- Text.unpack . (<> "/bin") . Text.strip <$> said (bash building ["legacyPackages.x86_64-linux.tests." <> project])
+    names <- listDirectory scripts
+    room <- newQSem 8
+    forConcurrently names \name -> bracket_ (waitQSem room) (signalQSem room) do
+        let suite = project <> " " <> Text.pack name
+        ran suite (Text.unpack top </> ".run-tests" </> Text.unpack project </> name) (command (Text.pack (scripts </> name)) ("--timeout=300s" : selecting text))
+
+-- | Runs a suite, whose output goes to the file, and says how many tests passed.
+ran :: Text -> FilePath -> Command -> IO (Either Text Int)
+ran name file suite = do
+    createDirectoryIfMissing True (takeDirectory file)
+    outcome <- Suite.run 600 file suite
+    for_ outcome \passed -> when (passed > 0) (Text.IO.putStrLn (name <> ": " <> Text.pack (show passed) <> " passed"))
+    pure (first (\failed -> name <> ":\n" <> failed <> "All it wrote: " <> Text.pack file) outcome)
+
+testedWithCabal :: Text -> Text -> Text -> IO [Either Text Int]
+testedWithCabal top project text = do
     shell <- Text.strip <$> said (bash compiling [top, project])
     let products = Text.unpack top </> Text.unpack project </> "dist-newstyle"
     Plan programs <- eitherDecodeFileStrict (products </> "cache/plan.json") >>= either (throwIO . Failed . Text.pack) pure
     let path = Text.pack (intercalate ":" (nub [takeDirectory program.file | program <- programs, program.kind == "exe"]))
         run suite = do
             let file = products </> "logs" </> Text.unpack (suite.package <> "-" <> suite.name <> ".txt")
-                about = suite.package <> " " <> suite.name <> ": "
-            createDirectoryIfMissing True (takeDirectory file)
-            outcome <- Suite.run 600 file (bash inShell ([shell, Text.pack suite.directory, path, Text.pack suite.file, "--color=never", "--timeout=300s"] <> selecting text))
-            for_ outcome \passed -> when (passed > 0) (Text.IO.putStrLn (about <> Text.pack (show passed) <> " passed"))
-            pure (first (\failed -> about <> "\n" <> failed <> "All it wrote: " <> Text.pack file) outcome)
-    outcomes <- traverse run (filter ((== "test") . (.kind)) programs)
-    case partitionEithers outcomes of
-        ([], passed) | sum passed == 0 -> throwIO (Failed ("No test of " <> project <> " has " <> Text.pack (show text) <> " in its name."))
-        ([], _) -> pure ()
-        (failed, _) -> throwIO (Failed (Text.intercalate "\n" failed))
+            ran (suite.package <> " " <> suite.name) file (bash inShell ([shell, Text.pack suite.directory, path, Text.pack suite.file, "--color=never", "--timeout=300s"] <> selecting text))
+    traverse run (filter ((== "test") . (.kind)) programs)
 
 -- | Builds an output of the flake, and prints where in the store of the machine for builds it is.
 build :: Text -> IO ()
@@ -83,8 +104,12 @@ said :: Command -> IO Text
 said running =
     capture running >>= \result -> case result.exitCode of
         ExitSuccess -> pure result.stdout
-        ExitFailure _ -> throwIO (Failed (Text.unlines (filter (not . isProgress) (Text.lines result.stderr))))
+        ExitFailure _ -> throwIO (Failed (Text.unlines (told (filter (not . isProgress) (Text.lines result.stderr)))))
   where
+    -- of a build's failures, what their logs say
+    told written = case mapMaybe (Text.stripPrefix "> " . Text.stripStart) written of
+        [] -> written
+        logs -> nub logs
     isProgress line = "[" `Text.isPrefixOf` line && any (`Text.isInfixOf` line) ["] Compiling ", "] Linking "]
 
 bash :: Text -> [Text] -> Command
@@ -163,5 +188,5 @@ building =
     cd "$(git rev-parse --show-toplevel)"
     build-turn
     derivation=$(nix path-info --no-warn-dirty --derivation ".#$1")
-    nix build --no-link --print-out-paths "$derivation^*"
+    nix build --no-link --print-out-paths --quiet --keep-going --log-lines 200 "$derivation^*"
     """
