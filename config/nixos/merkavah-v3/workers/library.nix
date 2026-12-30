@@ -13,7 +13,14 @@ let
     in
     package.overrideAttrs (previous: {
       passthru = previous.passthru // {
-        checked = haskell.overrideCabal package (_: { src = root; doCheck = true; } // more);
+        checked = haskell.overrideCabal package (
+          _:
+          {
+            src = root;
+            doCheck = true;
+          }
+          // more
+        );
       };
     });
   eridu-workers = own "eridu-workers" ./. { } {
