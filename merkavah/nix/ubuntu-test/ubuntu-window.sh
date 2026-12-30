@@ -14,7 +14,7 @@ mkdir -m 777 /pictures
 curl -fsS @host@/desktop.tar | tar x -C /
 (
   set +ex
-  while sleep 0.5; do
+  while sleep 0.05; do
     for process in $(pgrep -u ada 'merkavah|agents|replumb|ghc|gcc|collect2|mold'); do
       tr '\0' ' ' < "/proc/$process/cmdline" > /command && grep -H /nix/store "/proc/$process/maps" | sed "s|^|$(cat /command) |"
     done >> /strangers 2> /dev/null
