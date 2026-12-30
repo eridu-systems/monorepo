@@ -23,11 +23,16 @@ data Answer = Answer {url :: Text, status :: Int, headers :: HTTP.Types.Response
 -- | The answer to the request, prepared by the function, if all of it comes within so many seconds.
 send :: Int -> HTTP.Manager -> Text -> (HTTP.Request -> HTTP.Request) -> IO (Either Text Answer)
 send seconds manager url prepare =
-    Timeout.timeout (seconds * 1_000_000) (Exception.try asked) >>= \case
+    Timeout.timeout (seconds * 1_000_000) (Exception.tryJust failing asked) >>= \case
         Nothing -> pure (Left ("no answer within " <> Text.pack (show seconds) <> " s"))
-        Just (Left failure) -> pure (Left (reason failure))
+        Just (Left failure) -> pure (Left failure)
         Just (Right answer) -> pure answer
   where
+    -- what cuts the body off comes as it is
+    failing failure
+        | Just known <- Exception.fromException failure = Just (reason known)
+        | Just cut <- Exception.fromException failure = Just (Text.pack (Exception.displayException (cut :: Exception.IOException)))
+        | otherwise = Nothing
     asked = do
         request <- HTTP.parseRequest (Text.unpack url)
         HTTP.withResponseHistory (prepare request){HTTP.responseTimeout = HTTP.responseTimeoutNone} manager \history -> do

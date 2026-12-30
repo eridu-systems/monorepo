@@ -1,9 +1,10 @@
 -- | A connection to an MCP server, over whichever transport, of the revision without a handshake (2026-07-28) or an earlier one.
 module Merkavah.MCP.Connection (Place (..), Connection (..), Failure (..), inWords, Handler, Refusal (..), connected) where
 
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (withAsync)
 import Control.Concurrent.STM (STM, atomically, check, modifyTVar', newEmptyTMVarIO, newTVarIO, orElse, readTMVar, readTVar, readTVarIO, retry, stateTVar, swapTVar, tryPutTMVar, tryReadTMVar, writeTVar)
-import Control.Exception (IOException, displayException, finally, handle, onException, try)
+import Control.Exception (IOException, catch, displayException, finally, handle, onException, throwIO, try)
 import Control.Monad (guard, unless, void, when)
 import Data.Aeson (Object, Value (..), object, (.=))
 import Data.Aeson qualified as Aeson
@@ -270,8 +271,10 @@ withProgram program arguments action =
                     code <- timeout 1_000_000 (waitForProcess process)
                     last' <- Text.strip . decodeUtf8Lenient <$> readIORef said
                     pure (Text.unwords (["it ended" <> maybe "" (\found -> " (" <> Text.show found <> ")") code] <> ["and said last: " <> Text.show last' | not (Text.null last')]))
+                -- one that has ended takes nothing, and `receive` says more of that
+                send text = (ByteString.hPut input (text <> "\n") >> hFlush input) `catch` \why -> threadDelay 2_000_000 >> throwIO (why :: IOException)
             next <- linesOf most (handle (\(_ :: IOException) -> pure "") (ByteString.hGetSome output 65536))
-            withAsync listening \_ -> action Wire{send = \text -> ByteString.hPut input (text <> "\n") >> hFlush input, receive = next >>= maybe (Left <$> hungUp) (pure . Right)}
+            withAsync listening \_ -> action Wire{send, receive = next >>= maybe (Left <$> hungUp) (pure . Right)}
         Right _ -> pure (Left (Unsent "it has no pipes"))
 
 -- | It is to end once its input does, and is told so otherwise.
