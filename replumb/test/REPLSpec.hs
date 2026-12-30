@@ -18,7 +18,9 @@ import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import GHC qualified
 import GHC.Driver.Config.Parser qualified as GHC (initParserOpts)
+import GHC.Driver.Env.Types qualified as GHC (HscEnv (..))
 import GHC.Stats qualified as Stats
+import GHC.Utils.TmpFs qualified as GHC (TempFileLifetime (..), newTempName)
 import Replumb.Code qualified as Code
 import Replumb.Complete qualified as Complete
 import Replumb.Completion qualified as Completion
@@ -38,6 +40,7 @@ import Support
 import System.Directory qualified as Directory
 import System.Environment qualified as Environment
 import System.FilePath ((</>))
+import System.FilePath qualified as FilePath
 import System.IO qualified as IO
 import System.Mem qualified as Mem
 import System.Posix.Files qualified as Posix
@@ -66,6 +69,13 @@ tests =
                     Left (REPLFailure.BuildFailed output) -> HUnit.assertBool (Text.unpack output) ("GHC-83865" `Text.isInfixOf` output)
                     Left other -> HUnit.assertFailure ("not a failed build: " <> show other)
                     Right _ -> HUnit.assertFailure "built"
+        , HUnit.testCase "a declaration leaves no assembly behind, also where no object can be made of it" do
+            withREPL \repl _ -> do
+                _ <- exec repl "double x = 2 * x :: Int"
+                _ <- exec repl "foreign import ccall \"wrapper\" wrap :: IO () -> IO (Foreign.Ptr.FunPtr (IO ()))"
+                temporary <- REPL.onSession repl (GHC.getSession >>= \environment -> liftIO (GHC.newTempName (GHC.hsc_logger environment) (GHC.hsc_tmpfs environment) (GHC.tmpDir (GHC.hsc_dflags environment)) GHC.TFL_CurrentModule "s")) >>= succeeded
+                files <- Directory.listDirectory (FilePath.takeDirectory temporary)
+                filter ("s" `FilePath.isExtensionOf`) files @?= []
         , HUnit.testCase "a generation replaces the scope, and one that fails to load leaves it" do
             withLoaded rc \loaded@Loaded{repl} -> do
                 reload loaded (edited "beast = 666" "beast = 616")

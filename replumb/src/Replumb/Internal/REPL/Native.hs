@@ -42,9 +42,10 @@ import GHC.Driver.Env qualified as GHC (hscActiveUnitId, hscInterp, runInteracti
 import GHC.Driver.Env.Types qualified as GHC (HscEnv (..))
 import GHC.Driver.Errors.Types qualified as GHC (hoistDsMessage, hoistTcRnMessage)
 import GHC.Driver.Main qualified as GHC (generateFreshByteCode, getHscEnv, hscAddSptEntries, hscCompileCoreExpr, hscDesugar', hscGenHardCode, hscSimplify, hscTcRcLookupName, hscTidy, ioMsgMaybe, mkCgInteractiveGuts)
-import GHC.Driver.Pipeline qualified as GHC (compileForeign)
+import GHC.Driver.Phases qualified as GHC (StopPhase (..))
+import GHC.Driver.Pipeline qualified as GHC (asPipeline, mkPipeEnv, runPipeline)
+import GHC.Driver.Pipeline.Monad qualified as GHC (PipelineOutput (..))
 import GHC.Driver.Session qualified as GHC (updOptLevel)
-import GHC.ForeignSrcLang qualified as GHC (ForeignSrcLang (..))
 import GHC.HsToCore qualified as GHC (deSugarExpr)
 import GHC.Iface.Env qualified as GHC (lookupNameCache)
 import GHC.Linker.Loader qualified as GHC (extendLoadedEnv, getLoaderState, initLoaderState, loadDecls, loadPackages)
@@ -217,20 +218,24 @@ keep interpreter linked = do
 linkObject :: GHC.HscEnv -> GHC.CgGuts -> IO Linked
 linkObject environment guts = do
     assembly <- GHC.newTempName (GHC.hsc_logger environment) (GHC.hsc_tmpfs environment) (GHC.tmpDir (GHC.hsc_dflags environment)) GHC.TFL_CurrentModule "s"
-    (written, stub, foreigns, _, _) <- GHC.hscGenHardCode environment guts nowhere assembly
-    Monad.unless (null stub && null foreigns) (unlinkable "the declarations have C of their own")
     unique <- GHC.uniqFromTag 'O'
     -- The linker ignores an object from a path that it has had one from, and a directory of GHC's that is gone gives its name to another REPL's.
-    let object = written <> "." <> show unique <> ".o"
-    GHC.compileForeign environment GHC.LangAsm written >>= \assembled -> Directory.renameFile assembled object
-    GHC.loadObj interpreter object
-    resolved <- GHC.resolveObjs interpreter
-    Monad.unless (GHC.succeeded resolved) (GHC.unloadObj interpreter object >> unlinkable "a symbol is missing")
-    Foldable.traverse_ Directory.removeFile [written, object]
+    let object = assembly <> "." <> show unique <> ".o"
+    flip Exception.finally (Foldable.traverse_ Directory.removePathForcibly [assembly, object]) do
+        (_, stub, foreigns, _, _) <- GHC.hscGenHardCode environment guts nowhere assembly
+        Monad.unless (null stub && null foreigns) (unlinkable "the declarations have C of their own")
+        assemble environment assembly >>= maybe (unlinkable "it wasn't assembled") (`Directory.renameFile` object)
+        GHC.loadObj interpreter object
+        resolved <- GHC.resolveObjs interpreter
+        Monad.unless (GHC.succeeded resolved) (GHC.unloadObj interpreter object >> unlinkable "a symbol is missing")
     closures <- traverse (\identifier -> closureOf interpreter identifier >>= maybe (unlinkable "a symbol is missing") (pure . (GHC.getName identifier,))) [identifier | identifier <- GHC.bindersOfBinds (GHC.cg_binds guts), GHC.isExternalName (GHC.getName identifier), not (hasBytes identifier)]
     pure Linked{closures, names = map GHC.getName (GHC.bindersOfBinds (GHC.cg_binds guts) <> map GHC.dataConWorkId (concatMap GHC.tyConDataCons (GHC.cg_tycons guts))), unload = GHC.unloadObj interpreter object}
   where
     interpreter = GHC.hscInterp environment
+
+-- | Assembles the file without C's preprocessor, which a GHC may come without.
+assemble :: GHC.HscEnv -> FilePath -> IO (Maybe FilePath)
+assemble environment assembly = GHC.runPipeline (GHC.hsc_hooks environment) (GHC.asPipeline False (GHC.mkPipeEnv GHC.NoStop assembly Nothing (GHC.Temporary GHC.TFL_GhcSession)) environment Nothing assembly)
 
 -- What input made that has a symbol. The linker is the process's, and complains on standard error when it is asked for one that it lacks.
 symbols :: IORef.IORef GHC.NameSet
