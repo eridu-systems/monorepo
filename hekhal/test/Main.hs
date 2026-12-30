@@ -3963,7 +3963,7 @@ controlCNeverEndsTheShell = ioProperty $ runningScript ["echo ready", "sleep 30"
     afterwards <- shellKeys (replicate 3 controlC) ran
     started <- shellStatement command afterwards >>= awaitingText "ready"
     interrupted <- shellKeys (replicate 3 controlC) started >>= awaitingCells 2
-    left <- shellStatement command interrupted >>= awaitingText "ready"
+    left <- shellStatement command interrupted >>= awaiting "the second is ready" (\shell -> length (filter ("ready" `Text.isInfixOf`) (shownText shell)) == 2)
     cancelled <- shellKeys (pressedKey (KChar 'j') [MCtrl] : replicate 3 controlC) left >>= awaitingCells 3
     pure (counterexample (Text.unpack (Text.unlines (shownText cancelled))) (length (cellRows cancelled) == 3 && length (cellRows afterwards) == 1))
 
@@ -3986,18 +3986,20 @@ closingTheWindowStopsWhatRunsInIt = conjoin [ioProperty (closedWith quoter) | qu
   where
     closedWith quoter = withSystemTempDirectory "closing-window" \scratch -> do
         let script = scratch </> "script.sh"
-        writeFile script (unlines ["#!/bin/sh", "echo pid:$$", "sleep 30"])
+            pidFile = scratch </> "pid"
+            untilStarted = Directory.doesFileExist pidFile >>= \exists -> unless exists (threadDelay 10_000 >> untilStarted)
+        writeFile script (unlines ["#!/bin/sh", "echo $$ > " <> pidFile <> ".new", "mv " <> pidFile <> ".new " <> pidFile, "sleep 30"])
         Files.setFileMode script 0o755
         withShell (Just Modes.history) \shell0 -> do
             (link, _, _, _) <- fakeTerminal scratch []
             closed <- newTVarIO False
             REPL.inSession shell0.repl (Scope.keep link{closing = readTVar closed >>= STM.check})
-            started <- shellStatement ("[" <> quoter <> "|" <> script <> "|]") shell0 >>= awaitingText "pid:"
-            let pids = [read (Text.unpack (Text.takeWhile isDigit (Text.drop 4 (snd (Text.breakOn "pid:" row))))) | row <- shownText started, "pid:" `Text.isInfixOf` row] :: [Int]
+            started <- shellStatement ("[" <> quoter <> "|" <> script <> "|]") shell0
+            pid <- timeout 10_000_000 untilStarted >>= maybe (fail "the script didn't start") (\() -> takeWhile isDigit <$> readFile pidFile)
             atomically (STM.writeTVar closed True)
             ended <- awaiting "the statement has ended" (not . any running . cellRows) started
-            remaining <- traverse (\pid -> Directory.doesDirectoryExist ("/proc" </> show pid)) pids
-            pure (counterexample (Text.unpack (Text.unlines (shownText ended))) (not (null pids) && not (or remaining)))
+            remains <- Directory.doesDirectoryExist ("/proc" </> pid)
+            pure (counterexample (Text.unpack (Text.unlines (shownText ended))) (not remains))
 
 overlappingCommandsKeepTheirOwnOutput :: Property
 overlappingCommandsKeepTheirOwnOutput = ioProperty $ withSystemTempDirectory "overlapping" \scratch -> do
