@@ -1,4 +1,4 @@
-# The C compiler command of the runtime's GHC: gcc's driver with an assembler and a linker, which is all that Haskell code needs of it.
+# The C compiler command of the GHC of ./interpreter.nix: gcc's driver with an assembler and a linker, which is all that Haskell code needs of it.
 # The compilers of C and C++, nearly all of gcc's size, are left out, so C code and the C preprocessor don't work.
 {
   runCommand,

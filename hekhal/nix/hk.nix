@@ -1,8 +1,9 @@
-# hekhal in a window, as `hk` and `hekhal`: the program of a configuration, whose `main` may import `libraries`, with its fonts (./fonts.nix), what a shell does before it starts, and a program for the sessions of this machine, whose statements may import the libraries of `interpreter`, a GHC with replumb out of `sessionPackages`, which need only have dynamic libraries. `try-window` is for a machine that nobody has tried it on.
+# hekhal in a window, as `hk` and `hekhal`: the program of a configuration, whose `main` may import `libraries`, with its fonts (./fonts.nix), what a shell does before it starts, and a program for the sessions of this machine, whose statements may import the libraries of `interpreter`, a GHC with replumb out of `sessionPackages`, which is of ../../nix/interpreter.nix. `try-window` is for a machine that nobody has tried it on.
 {
   runCommand,
   makeBinaryWrapper,
   callPackage,
+  stdenv,
 }:
 let
   window = callPackage ./window.nix { };
@@ -14,7 +15,7 @@ in
   before ? "",
   libraries ? _: [ ],
   sessionLibraries ? _: [ ],
-  sessionPackages ? haskellPackages,
+  sessionPackages,
   interpreter ? sessionPackages.ghcWithPackages (
     packages: [ packages.replumb ] ++ sessionLibraries packages
   ),
@@ -45,10 +46,18 @@ let
       --unset VK_DRIVER_FILES
   '';
 in
-runCommand "hk" { meta.mainProgram = "hk"; } ''
-  install -D ${hk} $out/bin/hk
-  ln -s hk $out/bin/hekhal
-  install ${./try-window.sh} $out/bin/try-window
-  substituteInPlace $out/bin/try-window --replace-fail '@hk@' $out/bin/hk
-  patchShebangs $out/bin
-''
+runCommand "hk"
+  {
+    meta.mainProgram = "hk";
+    disallowedRequisites = [
+      haskellPackages.ghc
+      stdenv.cc.cc
+    ];
+  }
+  ''
+    install -D ${hk} $out/bin/hk
+    ln -s hk $out/bin/hekhal
+    install ${./try-window.sh} $out/bin/try-window
+    substituteInPlace $out/bin/try-window --replace-fail '@hk@' $out/bin/hk
+    patchShebangs $out/bin
+  ''

@@ -1,5 +1,5 @@
 # Merkavah for a machine without Nix, as a directory that runs anywhere (./bundle.nix): `bin/merkavah`, with the GHC that compiles their agents and the sessions these run code in.
-# `interpreterWith` makes a GHC with packages of `haskellPackages`. `app` is the programs, and `hekhal` the directory of what a window takes.
+# `haskellPackages` are of ../../nix/interpreter.nix. `app` is the programs, and `hekhal` the directory of what a window takes.
 {
   lib,
   callPackage,
@@ -17,7 +17,6 @@
 }:
 {
   haskellPackages,
-  interpreterWith,
   app,
   hekhal,
   fonts,
@@ -98,7 +97,7 @@ in
 callPackage ./bundle.nix { } {
   name = "merkavah";
   inherit ghc units;
-  ghcWithPackages = interpreterWith (
+  ghcWithPackages = haskellPackages.ghcWithPackages (
     packages:
     map (name: packages.${name}) [
       "replumb"

@@ -18,7 +18,7 @@ let
       inherit root;
       fileset = lib.fileset.unions files;
     };
-  interpreterBase = import ./nix/interpreter.nix pkgs;
+  interpreterBase = import ../nix/interpreter.nix pkgs;
   # Nothing profiles the packages under development, in any package set, or builds their HTML documentation; but the compiler keeps their
   # documentation in the interfaces (`-haddock`), which `docOf` of the interpreter reads.
   # Two at once need more memory than a small builder has: only one with much has the feature.
@@ -94,16 +94,9 @@ let
   interpreterPackages = packagesWith interpreterBase pkgs.haskell.lib.dontCheck true;
   withTests = packagesWith pkgs.haskellPackages (package: package) false;
   shared = pkgs.haskell.lib.enableSharedExecutables;
-  linker = pkgs.callPackage ./nix/linker.nix { };
-  interpreterWith = interpreterPackages.ghcWithPackages.override {
-    installDocumentation = false;
-    postBuild = ''
-      sed -i 's|"cc"|"${linker}/bin/cc"|g' $out/lib/${interpreterBase.ghc.haskellCompilerName}/lib/settings
-    '';
-  };
   release = pkgs.callPackage ./nix/release.nix { } {
     haskellPackages = interpreterPackages;
-    inherit interpreterWith fonts;
+    inherit fonts;
     app = pkgs.haskell.lib.justStaticExecutables packages.merkavah-app;
     inherit hekhal;
   };
@@ -281,6 +274,8 @@ in
     arguments: pkgs.callPackage ./nix/agent.nix { } ({ haskellPackages = packages; } // arguments);
   # The package set with the one replumb and hekhal, for programs that link them with merkavah's packages.
   legacyPackages.x86_64-linux = packages;
+  # The same packages of ../nix/interpreter.nix, for the statements of sessions.
+  lib.sessionPackages = interpreterPackages;
   packages.x86_64-linux = {
     default = packages.merkavah;
     # with what its screen is made of

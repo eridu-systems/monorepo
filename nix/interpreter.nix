@@ -1,9 +1,10 @@
-# The package set of the agents' interpreter. It loads only dynamic libraries and reads documentation from their interface files,
+# The package set of the sessions of agents and of hk. An interpreter loads only dynamic libraries and reads documentation from their interface files,
 # so its GHC and the packages it loads skip profiling, static libraries and their interface files, and HTML docs.
 pkgs:
 let
   lib = pkgs.lib;
-  # Its settings name the C compiler without a path, so that gcc is not in the closure: a build finds stdenv's, and the runtime's GHC has `linker`.
+  linker = pkgs.callPackage ./linker.nix { };
+  # Its settings name the C compiler without a path, so that gcc is not in the closure: a build finds stdenv's, and `ghcWithPackages` has `linker`.
   ghc =
     (pkgs.haskellPackages.ghc.override {
       enableProfiledLibs = false;
@@ -26,6 +27,12 @@ pkgs.haskellPackages.override (previous: {
       # The build tools come from this set too: with the stock GHC among them (as `nativeGhc`),
       # it shadows the slim one on PATH and every library is compiled against the stock boot packages.
       buildHaskellPackages = final;
+      ghcWithPackages = super.ghcWithPackages.override {
+        installDocumentation = false;
+        postBuild = ''
+          sed -i 's|"cc"|"${linker}/bin/cc"|g' $out/lib/${ghc.haskellCompilerName}/lib/settings
+        '';
+      };
       mkDerivation =
         args:
         super.mkDerivation (

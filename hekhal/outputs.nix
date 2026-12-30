@@ -45,6 +45,7 @@ in
     # for who has no configuration of their own
     hk = hkOf {
       haskellPackages = hp;
+      sessionPackages = import ../nix/interpreter.nix pkgs;
       main = ./nix/Main.hs;
       libraries = packages: [ packages.hekhal-replumb ];
       inherit fonts;
