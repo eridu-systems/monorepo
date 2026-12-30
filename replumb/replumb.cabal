@@ -136,7 +136,7 @@ test-suite spec
   type:           exitcode-stdio-1.0
   hs-source-dirs: test
   main-is:        Main.hs
-  ghc-options:    -threaded -rtsopts "-with-rtsopts=-M3g -T" -fkeep-cafs -fplugin=Replumb.Internal.Rewrite
+  ghc-options:    -threaded -rtsopts "-with-rtsopts=-M3g -T -N4" -fkeep-cafs -fplugin=Replumb.Internal.Rewrite
   other-modules:
     AsyncSpec
     CodeSpec

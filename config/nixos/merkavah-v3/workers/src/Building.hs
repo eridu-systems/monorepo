@@ -148,6 +148,8 @@ inShell :: Text
 inShell =
     """
     source "$1"
+    # for sessions that the tests make, which load the project's own packages
+    export GHC_PACKAGE_PATH=$(echo "$(dirname "$1")"/packagedb/ghc-*):
     cd "$2"
     export PATH=$3:$PATH
     shift 3
