@@ -51,9 +51,7 @@ let
       mkdir $out
       for package in ${
         toString (
-          map part (
-            lib.filter (package: package.isHaskellLibrary or false) (lib.closePropagation libraries)
-          )
+          map part (lib.filter (package: package.isHaskellLibrary or false) (lib.closePropagation libraries))
         )
       }; do
         [ ! -d $package/${packageDirectory} ] || cp -f $package/${packageDirectory}/*.conf $out
