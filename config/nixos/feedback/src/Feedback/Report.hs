@@ -46,7 +46,8 @@ append :: Ledger -> Report -> IO Verdict
 append board report = case decodeUtf8' report.text of
     Right text
         | Text.length text > longest -> pure TooLong
-        | shown <- harmless text, not (Text.all isSpace shown) -> do
+        | shown <- harmless text
+        , not (Text.all isSpace shown) -> do
             at <- now
             Kushim.transact board do
                 newest <- Kushim.query (Kushim.newest perDay (ofKind "said" <> Kushim.field "by" stranger.name))

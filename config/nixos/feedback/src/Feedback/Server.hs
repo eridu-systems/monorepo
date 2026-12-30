@@ -1,8 +1,8 @@
 -- | The HTTP side, which knows nothing of the board: a @POST@ to @/@, whose body is the text.
 module Feedback.Server (application, perMinute) where
 
-import Data.ByteString qualified as ByteString
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.IORef (atomicModifyIORef', newIORef)
 import Data.IP (IP (..), makeAddrRange)
