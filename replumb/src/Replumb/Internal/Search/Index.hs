@@ -57,18 +57,23 @@ instance Serialise Entity
 -- | For each class, the heads of the types it has instances for, @Nothing@ for an instance of any type.
 type Instances = Map.Map Text (Set.Set (Maybe Text))
 
--- | The entities, with what the matching needs. They stay encoded, one after another, and a search decodes each as it comes to it ('matching'): a lazy list of them, whose cells the garbage collector moves to the old generation as they are made, stays until the next major collection.
+-- | The entities, with what the matching of types needs. They stay encoded, one after another under the 'initial' of their names, and a search decodes each as it comes to it ('matching').
 data Index = Index
-    { instances :: !Instances
-    , synonyms :: !(Map.Map Text Synonym)
-    , entities :: !LazyByteString.ByteString
+    { instances :: Instances
+    , synonyms :: Map.Map Text Synonym
+    , entities :: !(Map.Map Text ByteString)
     }
+
+-- | What the entities are kept by, so that a name is looked up among few.
+initial :: Text -> Text
+initial = Text.take 2
 
 -- | The index of the entities, whose types still hold the synonyms of the table, by name and defining module, as written.
 build :: Map.Map (Text, Text) Synonym -> Instances -> [Entity] -> Index
-build table instances declared =
-    Index{instances, synonyms = Map.fromListWith (\_ earlier -> earlier) [(name, synonym) | ((name, _), synonym) <- Map.toList table], entities = foldMap (Serialise.serialise . described) declared}
+build table !instances declared = Index{instances, synonyms, entities}
   where
+    !synonyms = Map.fromListWith (\_ earlier -> earlier) [(name, synonym) | ((name, _), synonym) <- Map.toList table]
+    entities = Map.map LazyByteString.toStrict (Map.fromListWith (<>) [(initial entity.name, Serialise.serialise (described entity)) | entity <- declared])
     described entity = entity{description = expanded entity.description}
     expanded = \case
         Value Signature{context, body} -> Value Signature{context = map (Type.expand lookupSynonym) context, body = Type.expand lookupSynonym body}
@@ -77,25 +82,24 @@ build table instances declared =
 
 -- | The index as 'decode' reads it.
 encode :: Index -> LazyByteString.ByteString
-encode Index{instances, synonyms, entities} = Serialise.serialise (instances, synonyms) <> entities
+encode Index{instances, synonyms, entities} = Serialise.serialise entities <> Serialise.serialise (instances, synonyms)
 
--- | What 'encode' made. Bytes that aren't an index throw, those of an entity once it is searched.
+-- | What 'encode' made. Bytes that aren't an index throw, those of a part once a search needs it.
 decode :: ByteString -> Index
 decode bytes = Index{instances, synonyms, entities}
   where
-    (entities, (instances, synonyms)) = first (LazyByteString.fromStrict bytes)
+    (tables, entities) = first (LazyByteString.fromStrict bytes)
+    (instances, synonyms) = snd (first tables)
 
 first :: (Serialise value) => LazyByteString.ByteString -> (LazyByteString.ByteString, value)
 first = either Exception.throw id . CBOR.Read.deserialiseFromBytes Serialise.decode
 
-matching :: (Entity -> Maybe found) -> Index -> [found]
-matching judge Index{entities} = go [] entities
+matching :: (Entity -> Maybe found) -> ByteString -> [found]
+matching judge = go . LazyByteString.fromStrict
   where
-    go found remaining
-        | LazyByteString.null remaining = found
-        | (after, entity) <- first remaining = case judge entity of
-            Just made -> go (made : found) after
-            Nothing -> go found after
+    go remaining
+        | LazyByteString.null remaining = []
+        | (after, entity) <- first remaining = maybe id (:) (judge entity) (go after)
 
 -- | The best matches of the query, best first, how each matched. A query that is a type matches the names whose types it is an instance of, up to the renaming of variables and the order of arguments; any other is part of a name, or the name of a quotation, which comes first.
 search :: Index -> Text -> [(Quality, Match Name TypeExpression)]
@@ -115,7 +119,7 @@ search index query = case Text.strip query of
 type Substitution = Map.Map Text Type
 
 typed :: Index -> Signature -> [(Quality, Match Name TypeExpression)]
-typed index@Index{instances, synonyms} Signature{context = queryContext, body = queryBody} = [match quality entity | (_, quality, entity) <- List.sortOn (\(key, _, _) -> key) (matching attempt index)]
+typed Index{instances, synonyms, entities} Signature{context = queryContext, body = queryBody} = [match quality entity | (_, quality, entity) <- List.sortOn (\(key, _, _) -> key) (foldMap (matching attempt) entities)]
   where
     (queryArguments, queryResult) = Type.peel (Type.expand (\name _ -> Map.lookup name synonyms) queryBody)
     given = Set.fromList [(cls, variable) | constraint <- queryContext, (Constructor cls _, [Variable variable]) <- [Type.spine constraint]]
@@ -188,7 +192,7 @@ unmetConstraints instances given context substitution = sum <$> traverse check c
         other -> other
 
 named :: Index -> Text -> [(Quality, Match Name TypeExpression)]
-named index wanted = [match Named entity | (_, entity) <- List.sortOn fst (matching (\entity -> (,entity) <$> rank entity) index)]
+named Index{entities} wanted = [match Named entity | (_, entity) <- List.sortOn fst (foldMap (matching (\entity -> (,entity) <$> rank entity)) entities)]
   where
     lowered = Text.toLower wanted
     rank entity@Entity{name}
@@ -200,7 +204,7 @@ named index wanted = [match Named entity | (_, entity) <- List.sortOn fst (match
 
 -- | The modules to import the things of exactly this name from, best first.
 exporters :: Index -> Namespace -> Text -> [Text]
-exporters index namespace wanted = List.nub (List.sortOn moduleOrder (matching (\Entity{name, moduleName, description} -> if name == wanted && namespaceOf description == namespace then Just moduleName else Nothing) index))
+exporters Index{entities} namespace wanted = List.nub (List.sortOn moduleOrder (foldMap (matching (\Entity{name, moduleName, description} -> if name == wanted && namespaceOf description == namespace then Just moduleName else Nothing)) (Map.lookup (initial wanted) entities)))
 
 namespaceOf :: Description -> Namespace
 namespaceOf = \case

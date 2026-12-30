@@ -2,6 +2,8 @@
 module SearchSpec (tests) where
 
 import Control.Exception qualified as Exception
+import Data.ByteString qualified as ByteString
+import Data.ByteString.Lazy qualified as LazyByteString
 import Data.List qualified as List
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -114,4 +116,11 @@ tests = Tasty.withResource ((,) <$> REPL.newREPL REPL.ioConfiguration <*> Unimpo
                 after <- Mem.getAllocationCounter
                 -- twice what it does; its time would be the machine's load too
                 HUnit.assertBool (show (before - after)) (before - after < 1_200_000_000)
+            , HUnit.testCase "the modules that export a name are found without decoding the rest of the index" do
+                file <- LazyByteString.toStrict . Index.encode <$> indexOf
+                before <- Exception.evaluate (ByteString.length file) >> Mem.getAllocationCounter
+                take 1 (Index.exporters (Index.decode file) Values "fromJust") @?= ["Data.Maybe"]
+                after <- Mem.getAllocationCounter
+                -- twice what it does
+                HUnit.assertBool (show (before - after)) (before - after < 19_000_000)
             ]
