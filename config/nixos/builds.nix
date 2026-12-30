@@ -1,4 +1,4 @@
-# Builds between the machines (CACHE.md): each sends its own to whichever has room (build-hook.py), and those of
+# Builds between the machines (CACHE.md): each sends its own to whichever has room (build-hook.hs), and those of
 # builders.nix take the others', through a login that nix doesn't trust.
 {
   config,
@@ -30,9 +30,8 @@ let
   accepts = mesh.builders ? ${me};
   memoryMax = mesh.builders.${me}.memoryMax or null;
 
-  hook = pkgs.writeShellScript "build-hook" ''
-    exec ${pkgs.python3}/bin/python3 -IS ${./build-hook.py} ${config.nix.package}/bin/nix ${
-      pkgs.writeText "build-hook.json" (
+  hook = lib.getExe (import ./build-hook.nix pkgs);
+  hookConfig = pkgs.writeText "build-hook.json" (
         builtins.toJSON {
           inherit reportPort;
           # the waiting ends with the hook
@@ -50,9 +49,7 @@ let
               speedFactor = 1;
             });
         }
-      )
-    } "$1"
-  '';
+  );
 
   # What comes in is built here or not at all: `builders` is empty for it, so it isn't sent on. Without --process-ops,
   # nix-daemon only passes the bytes on to the daemon's socket, and the option with them is lost.
@@ -86,7 +83,7 @@ in
           protocol = "ssh-ng";
         }
       ) (lib.attrValues (lib.filterAttrs (_: machine: !machine.preferLocalBuildOnly) others));
-      nix.settings.build-hook = "${hook}";
+      nix.settings.build-hook = "${hook} ${config.nix.package}/bin/nix ${hookConfig}";
       nix.settings.builders-use-substitutes = true;
 
       # what the hooks of all the machines ask before each build: the memory in KiB that builds may still use, cores, load

@@ -210,7 +210,7 @@ tellFailures environment ledger results = do
         | result == "pass" = []
         | null failed = ["nix flake check"]
         | otherwise = failed
-    -- What ../../flake-check.py ends with, of a repository whose checks it ran to the end.
+    -- What ../../flake-check.hs ends with, of a repository whose checks it ran to the end.
     whyOf logged = map plain case dropWhile (/= "What failed, and why:") logged of
         _ : why -> take 30 why
         [] -> drop (length logged - 30) logged
@@ -243,7 +243,7 @@ tellWorker shared name text = do
             if written then pure True else tellWorker shared name text
         _ -> pure False
 
--- git in a repository on eridu, where the forced command of ssh takes one word (../../git-ssh-shell.py).
+-- git in a repository on eridu, where the forced command of ssh takes one word (../../git-ssh-shell.hs).
 git :: Environment -> Text -> [String] -> IO (Either Text Text)
 git environment name arguments = output (proc "ssh" ["git@eridu", unwords (map quoted (["git", "-C", bare environment name] <> arguments))])
   where

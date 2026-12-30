@@ -16,7 +16,7 @@ let
 
   flakeCheck = pkgs.callPackage ./flake-check.nix { };
 
-  # eridu's CI checks flakes here (flake-check.py), as the forced command of its keys, given
+  # eridu's CI checks flakes here (flake-check.hs), as the forced command of its keys, given
   # `<flake url> fast|full` in SSH_ORIGINAL_COMMAND; the exit status is the result
   ciCheck = pkgs.writeShellApplication {
     name = "ci-check";

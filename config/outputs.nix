@@ -17,6 +17,7 @@
 }@inputs:
 let
   hackageInPieces = import ../nix/hackage-in-pieces.nix;
+  program = import ../nix/program.nix pkgs;
   replumb = ../replumb;
   desktops = [
     "adze"
@@ -258,7 +259,17 @@ flake-utils.lib.eachSystem [ "x86_64-linux" ] (system: {
     cache = import ./tests/cache.nix { inherit pkgs; };
     builds = import ./tests/builds.nix { inherit pkgs; };
     build-hook = pkgs.runCommand "build-hook" { } ''
-      ${pkgs.python3}/bin/python3 -I ${./tests/build-hook.py} ${./nixos/build-hook.py}
+      ${
+        pkgs.lib.getExe (
+          program "build-hook-test" {
+            main = ./tests/build-hook.hs;
+            libraries = p: [
+              p.aeson
+              p.network
+            ];
+          }
+        )
+      } ${pkgs.lib.getExe (import ./nixos/build-hook.nix pkgs)}
       touch $out
     '';
     ci = import ./tests/ci.nix { inherit pkgs; };

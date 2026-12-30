@@ -1,5 +1,5 @@
 # One limit for the memory of all that the agents' logins (logins.nix) and nix's builds do on a machine whose configuration tells the uid of `agent`, so that
-# the kernel kills inside it rather than the machine thrashes, and the turns in which heavy builds start (build-turn.py). Elsewhere nix-daemon has a limit alone.
+# the kernel kills inside it rather than the machine thrashes, and the turns in which heavy builds start (build-turn.hs). Elsewhere nix-daemon has a limit alone.
 {
   config,
   lib,
@@ -13,6 +13,7 @@ let
   # logind puts a user's sessions in the slice of this name and no other, so nix-daemon joins them there
   slice = "user-${toString uids.agent}";
   queue = "/run/build-queue";
+  program = import ../../nix/program.nix pkgs;
 in
 {
   imports = [ ./uids.nix ];
@@ -38,7 +39,7 @@ in
     turn = lib.mkOption {
       type = lib.types.nullOr lib.types.package;
       default = null;
-      description = "Returns when a heavy build may start (build-turn.py).";
+      description = "Returns when a heavy build may start (build-turn.hs).";
     };
     first = lib.mkOption {
       type = lib.types.listOf lib.types.str;
@@ -95,7 +96,7 @@ in
       eridu.buildBudget.turn = pkgs.writeShellApplication {
         name = "build-turn";
         text = ''
-          exec ${pkgs.python3}/bin/python3 -IS ${./build-turn.py} ${queue} ${lib.getExe cfg.freeMemory} ${toString cfg.heavyBuild} "$@"
+          exec ${lib.getExe (program "build-turn" { main = ./build-turn.hs; })} ${queue} ${lib.getExe cfg.freeMemory} ${toString cfg.heavyBuild} "$@"
         '';
       };
       environment.systemPackages = [ cfg.turn ];

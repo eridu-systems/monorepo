@@ -12,9 +12,7 @@ let
 
   # SSH_ORIGINAL_COMMAND is what git clients send (`git-upload-pack 'PATH'`, `git-receive-pack 'PATH'`) or what the merge
   # runner sends (`git -C PATH …`). PATH must lie under the root, and never in passwords.git.
-  gitSSHShell = pkgs.writers.writePython3Bin "git-ssh-shell" { flakeIgnore = [ "E501" ]; } (
-    builtins.readFile ./git-ssh-shell.py
-  );
+  gitSSHShell = import ../../nix/program.nix pkgs "git-ssh-shell" { main = ./git-ssh-shell.hs; };
 in
 {
   options.services.gitSSH = {
