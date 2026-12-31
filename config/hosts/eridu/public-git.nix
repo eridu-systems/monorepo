@@ -34,9 +34,12 @@ in
       isSystemUser = true;
       group = "public-git";
       useDefaultShell = true;
-      openssh.authorizedKeys.keys = map (
-        key: ''restrict,from="${mesh.hosts.${agentsHost}.address}",command="${shell}" ${key}''
-      ) [ cfg.key mesh.hostKeys.${agentsHost}.mldsa44-ed25519 ];
+      openssh.authorizedKeys.keys =
+        map (key: ''restrict,from="${mesh.hosts.${agentsHost}.address}",command="${shell}" ${key}'')
+          [
+            cfg.key
+            mesh.hostKeys.${agentsHost}.mldsa44-ed25519
+          ];
     };
     users.groups.public-git = { };
     programs.git.config = [ { safe.directory = cfg.repository; } ];

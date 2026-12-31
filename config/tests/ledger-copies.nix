@@ -59,7 +59,9 @@ let
         };
         system.activationScripts.hostKey = ''
           mkdir -p /etc/ssh
-          ${lib.concatStrings (lib.mapAttrsToList (type: path: "install -m 600 ${keys.${name}}/${type} ${path}\n") types)}
+          ${lib.concatStrings (
+            lib.mapAttrsToList (type: path: "install -m 600 ${keys.${name}}/${type} ${path}\n") types
+          )}
         '';
       };
     };
