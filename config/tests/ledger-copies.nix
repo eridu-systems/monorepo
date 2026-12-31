@@ -126,6 +126,13 @@ pkgs.testers.runNixOSTest {
         eridu.wait_until_succeeds("journalctl -u 'sshd*' | grep 'Accepted publickey for ledgers-of-ur .* MLDSA44-ED25519'")
         eridu.fail("journalctl -u 'sshd*' | grep 'Accepted publickey for ledgers-of-ur .* ssh2: ED25519 '")
 
+    with subtest("the login shows nothing but the copies"):
+        login = "-q -i ${types.mldsa44-ed25519} -o StrictHostKeyChecking=no"
+        seen = ur.succeed(f"sftp {login} -b - ledgers-of-ur@192.168.1.1 <<< $'ls -1 /\ndf /copies'")
+        assert "/copies\n" in seen.replace("\r", "") and "%Capacity" in seen and "/data" not in seen
+        ur.succeed(f"timeout 5 ssh {login} ledgers-of-ur@192.168.1.1 'touch /copies/new' < /dev/null || true")
+        eridu.fail("test -e /data/ledger-copies/ur/copies/new")
+
     with subtest("a power cut takes nothing that was said to be written"):
         for _ in range(2):
             ur.sleep(8)

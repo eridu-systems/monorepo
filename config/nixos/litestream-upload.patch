@@ -1,0 +1,191 @@
+--- a/cmd/unzstd/main.go
++++ b/cmd/unzstd/main.go
+@@ -0,0 +1,20 @@
++// Command unzstd decompresses its input as it comes, where zstd waits for more of it.
++package main
++
++import (
++	"io"
++	"log"
++	"os"
++
++	"github.com/klauspost/compress/zstd"
++)
++
++func main() {
++	decoder, err := zstd.NewReader(os.Stdin, zstd.WithDecoderConcurrency(1))
++	if err != nil {
++		log.Fatal(err)
++	}
++	if _, err := io.Copy(os.Stdout, decoder); err != nil {
++		log.Fatal(err)
++	}
++}
+--- a/sftp/compressed.go
++++ b/sftp/compressed.go
+@@ -0,0 +1,62 @@
++package sftp
++
++import (
++	"errors"
++	"io"
++
++	"github.com/klauspost/compress/zstd"
++	"github.com/pkg/sftp"
++	"golang.org/x/crypto/ssh"
++)
++
++// CompressedCommand is what the server is asked to run: SFTP whose requests are one zstd stream.
++//
++// A page is sent again whenever a row on it changes and whenever its file is merged, so nearly all of an upload is in the stream already.
++const CompressedCommand = "sftp-zstd"
++
++func newCompressedClient(conn *ssh.Client, opts ...sftp.ClientOption) (*sftp.Client, error) {
++	session, err := conn.NewSession()
++	if err != nil {
++		return nil, err
++	}
++	requests, err := session.StdinPipe()
++	if err != nil {
++		return nil, err
++	}
++	responses, err := session.StdoutPipe()
++	if err != nil {
++		return nil, err
++	}
++	if err := session.Start(CompressedCommand); err != nil {
++		return nil, err
++	}
++	encoder, err := zstd.NewWriter(countingWriter{requests},
++		zstd.WithEncoderLevel(zstd.SpeedBetterCompression),
++		zstd.WithWindowSize(8<<20),
++		zstd.WithEncoderConcurrency(1))
++	if err != nil {
++		return nil, err
++	}
++	return sftp.NewClientPipe(responses, compressedWriter{encoder, requests}, opts...)
++}
++
++type countingWriter struct{ w io.Writer }
++
++func (c countingWriter) Write(p []byte) (int, error) {
++	uploads.sent(len(p))
++	return c.w.Write(p)
++}
++
++type compressedWriter struct {
++	encoder *zstd.Encoder
++	wire    io.Closer
++}
++
++func (c compressedWriter) Write(p []byte) (int, error) {
++	n, err := c.encoder.Write(p)
++	return n, errors.Join(err, c.encoder.Flush())
++}
++
++func (c compressedWriter) Close() error {
++	return errors.Join(c.encoder.Close(), c.wire.Close())
++}
+--- a/sftp/replica_client.go
++++ b/sftp/replica_client.go
+@@ -175,7 +175,7 @@
+ 		opts = append(opts, sftp.UseConcurrentWrites(true))
+ 	}
+ 
+-	sftpClient, err := sftp.NewClient(sshClient, opts...)
++	sftpClient, err := newCompressedClient(sshClient, opts...)
+ 	if err != nil {
+ 		sshClient.Close()
+ 		return nil, err
+@@ -341,7 +341,7 @@
+ 	// over a link with tens of milliseconds of latency a snapshot of a large
+ 	// database takes days. Fill each read up to the SFTP packet size and, when
+ 	// concurrent writes are enabled, keep several packets in flight.
+-	upload := fillReader{src}
++	upload := limitedReader{ctx, level, fillReader{src}}
+ 	var n int64
+ 	if c.ConcurrentWrites {
+ 		n, err = f.ReadFromWithConcurrency(upload, 0)
+--- a/sftp/upload_limit.go
++++ b/sftp/upload_limit.go
+@@ -0,0 +1,80 @@
++package sftp
++
++import (
++	"context"
++	"io"
++	"os"
++	"strconv"
++	"sync"
++	"sync/atomic"
++	"time"
++)
++
++// uploads is shared by all clients.
++var uploads = newUploadLimit(os.Getenv("LITESTREAM_SFTP_UPLOAD_LIMIT"))
++
++type uploadLimit struct {
++	bytesPerSecond float64
++	urgent         atomic.Int64
++
++	mu   sync.Mutex
++	free time.Time
++}
++
++func newUploadLimit(bytesPerSecond string) *uploadLimit {
++	if bytesPerSecond == "" {
++		return &uploadLimit{}
++	}
++	rate, err := strconv.ParseFloat(bytesPerSecond, 64)
++	if err != nil || rate <= 0 {
++		panic("LITESTREAM_SFTP_UPLOAD_LIMIT is no number of bytes per second: " + bytesPerSecond)
++	}
++	return &uploadLimit{bytesPerSecond: rate}
++}
++
++// sent counts bytes that went out.
++func (l *uploadLimit) sent(n int) {
++	if l.bytesPerSecond == 0 {
++		return
++	}
++	l.mu.Lock()
++	defer l.mu.Unlock()
++	if now := time.Now(); l.free.Before(now) {
++		l.free = now
++	}
++	l.free = l.free.Add(time.Duration(float64(n) / l.bytesPerSecond * float64(time.Second)))
++}
++
++// wait returns when more may be sent. What is new (level 0) goes before what merges it, so that a snapshot, which takes hours, doesn't hold up the newest changes.
++func (l *uploadLimit) wait(ctx context.Context, level int) error {
++	if level == 0 {
++		l.urgent.Add(1)
++		defer l.urgent.Add(-1)
++	}
++	for {
++		l.mu.Lock()
++		turn := time.Until(l.free)
++		l.mu.Unlock()
++		if turn <= 0 && (level == 0 || l.urgent.Load() == 0) {
++			return ctx.Err()
++		}
++		select {
++		case <-ctx.Done():
++			return ctx.Err()
++		case <-time.After(max(turn, 10*time.Millisecond)):
++		}
++	}
++}
++
++type limitedReader struct {
++	ctx   context.Context
++	level int
++	r     io.Reader
++}
++
++func (l limitedReader) Read(p []byte) (int, error) {
++	if err := uploads.wait(l.ctx, l.level); err != nil {
++		return 0, err
++	}
++	return l.r.Read(p)
++}

@@ -1,4 +1,4 @@
-# A machine's ledgers are copied to another machine as they grow, some ten seconds behind (Litestream, over ssh), so that no one disk has the only one.
+# A machine's ledgers are copied to another machine as they grow, some ten seconds behind (Litestream, over ssh, compressed), so that no one disk has the only one.
 # A service whose ledger is gone starts with the copy: were it to begin a new one, that would take the copy's place.
 {
   config,
@@ -21,14 +21,13 @@ let
   directory = "/data/ledger-copies";
   settings = (pkgs.formats.yaml { }).generate "litestream.yml" {
     logging.level = "warn";
-    # each level sends again what the one before it sent
-    levels = map (interval: { inherit interval; }) [
-      "5m"
-      "1h"
-      "12h"
-    ];
+    # each level, and each snapshot, sends again what was sent before
+    levels = [ { interval = "1h"; } ];
+    snapshot.interval = "168h";
     dbs = lib.mapAttrsToList (service: file: {
       path = file;
+      # the changes of this long are one file
+      monitor-interval = "10s";
       replica = {
         type = "sftp";
         host = "${mesh.hosts.${keepers.${me}}.address}:22";
@@ -37,7 +36,6 @@ let
         key-path = mesh.loginKeyFile;
         path = "/copies/${service}";
         auto-recover = true;
-        sync-interval = "10s";
       };
     }) ledgers;
   };
@@ -50,6 +48,21 @@ let
       [ ! -e "$1" ] || chown --reference="$(dirname "$1")" "$1"
     '';
   };
+  # what a login of `ledgers-of-*` runs, which has nothing but the copies
+  serve =
+    host:
+    pkgs.writeShellApplication {
+      name = "serve-ledger-copies";
+      runtimeInputs = [
+        litestream
+        pkgs.bubblewrap
+      ];
+      text = ''
+        server="${pkgs.openssh}/libexec/sftp-server -d /"
+        [ "''${SSH_ORIGINAL_COMMAND-}" != sftp-zstd ] || server="unzstd | $server"
+        exec bwrap --unshare-all --die-with-parent --new-session --ro-bind /nix/store /nix/store --ro-bind /etc/passwd /etc/passwd --dev /dev --bind ${directory}/${host}/copies /copies ${pkgs.runtimeShell} -c "$server"
+      '';
+    };
   check = pkgs.writeShellApplication {
     name = "check-ledger-copies";
     runtimeInputs = [
@@ -106,6 +119,8 @@ in
             wantedBy = [ "multi-user.target" ];
             after = [ "network-online.target" ] ++ map (service: "${service}.service") (lib.attrNames ledgers);
             wants = [ "network-online.target" ];
+            # 1 Mbit/s, with what ssh and WireGuard add
+            environment.LITESTREAM_SFTP_UPLOAD_LIMIT = "110000";
             serviceConfig = {
               ExecStart = "${lib.getExe litestream} replicate -config ${settings}";
               Restart = "always";
@@ -138,6 +153,8 @@ in
           value = {
             isSystemUser = true;
             group = user host;
+            # sshd runs the ForceCommand with it
+            useDefaultShell = true;
             openssh.authorizedKeys.keys = [
               ''restrict,from="${mesh.hosts.${host}.address}" ${mesh.hostKey.${host}}''
             ];
@@ -146,15 +163,13 @@ in
       );
       users.groups = lib.genAttrs (map user keptHere) (_: { });
       systemd.tmpfiles.rules = lib.concatMap (host: [
-        # sshd wants the directories above a login's root to be root's
         "d ${directory} 0755 root root -"
         "d ${directory}/${host} 0755 root root -"
         "d ${directory}/${host}/copies 0700 ${user host} ${user host} -"
       ]) keptHere;
       services.openssh.extraConfig = lib.concatMapStrings (host: ''
         Match User ${user host}
-          ForceCommand internal-sftp
-          ChrootDirectory ${directory}/${host}
+          ForceCommand ${lib.getExe (serve host)}
       '') keptHere;
     }
     # the hub's sshd has no AllowUsers: one name in it would shut everyone else out
