@@ -160,7 +160,10 @@ let
               builtins.split "\nimport +(safe +)?(qualified +)?([A-Z][A-Za-z0-9_.]*)" text
             )
           );
-          splices = lib.length (builtins.split "\\$\\(?[a-z(]|\\[[a-zA-Z.]+\\|" text) > 1;
+          has = pattern: lib.length (builtins.split pattern text) > 1;
+          splices =
+            has "\\[[a-zA-Z.]+\\|"
+            || (lib.elem "TemplateHaskell" unit.extensions || has "TemplateHaskell") && has "\\$\\(?[a-z(]";
           # What runs while the module is compiled is loaded with all that it needs.
           run =
             lib.optionals splices (map (import: modules.${import}) imports)
