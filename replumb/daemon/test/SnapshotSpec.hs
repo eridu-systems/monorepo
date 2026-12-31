@@ -1,16 +1,18 @@
 -- | What a session made of a snapshot has.
 module SnapshotSpec (tests) where
 
-import Control.Monad (void)
+import Control.Monad (forM_, void)
 import Data.IORef (modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as Text
+import GHC.Stats (GCDetails (..), RTSStats (..), getRTSStats)
 import Replumb.Client
 import Rig
 import System.Directory (createDirectory)
 import System.FilePath ((</>))
+import System.Mem (performMajorGC)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (testCase, (@?=))
+import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 
 tests :: Rig -> TestTree
 tests rig =
@@ -82,6 +84,25 @@ tests rig =
             now <- readIORef kept.snapshot
             Map.size now.definitions @?= 2
             kept.session.snapshot >>= (@?= now)
+        , testCase "what no name leads to any more takes no memory" do
+            kept <- started rig
+            let live = performMajorGC >> gcdetails_live_bytes . gc <$> getRTSStats
+                rebound = forM_ [1 .. 20 :: Int] \number -> do
+                    void (showing kept (code ("b <- (\\text -> text `seq` pure (\\() -> text)) (Text.replicate 1000000 \"g\" <> " <> quoted number <> ")")))
+                    void (showing kept (code ("Text.replicate 1000000 \"g\" <> " <> quoted number)))
+                quoted number = "\"" <> Text.pack (show number) <> "\""
+                code text = Code{text, bindings = []}
+            rebound
+            before <- live
+            rebound
+            after <- live
+            assertBool (show (before, after)) (after < before + 20000000)
+        , testCase "a value whose type was replaced is as it was" do
+            kept <- started rig
+            void (showing kept "data T = T Int deriving Show")
+            void (showing kept "f <- pure (T . (+ 1))\nx <- pure (T 1)")
+            void (showing kept "data T = U")
+            showing kept "(f 1, x)" >>= (@?= "(T 2,T 1)")
         , testCase "a file that was loaded is loaded again as it was, though it is gone" do
             kept <- started rig
             let below = rig.directory </> "loaded"
