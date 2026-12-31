@@ -10,7 +10,7 @@ import Control.Concurrent.Async (Async, asyncWithUnmask, waitCatch)
 import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, readMVar, withMVar)
 import Control.Concurrent.STM (STM, atomically, check, newTVarIO, readTVar, retry, writeTVar)
 import Control.Exception (SomeAsyncException (..), SomeException, catch, finally, fromException, throwIO)
-import Control.Monad (foldM, forM_, join, void)
+import Control.Monad (foldM, forM_, join, unless, void)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
@@ -102,6 +102,9 @@ data State = State
     , told :: Snapshot
     -- ^ What the results so far have said, and how many those are.
     , results :: Int
+    , running :: Int
+    , kept :: Int
+    -- ^ How many parts the last 'forgetting' left.
     }
 
 -- | A scope with some settings, and nothing defined, and the imports of the settings that GHC no longer takes, with why.
@@ -123,6 +126,8 @@ initially snapshot =
         , begun = False
         , told = snapshot
         , results = snapshot.number
+        , running = 0
+        , kept = 0
         }
   where
     today = renamed snapshot
@@ -138,10 +143,14 @@ begin live code forget = do
     pure (Statement{output = Log.source written, result = waitCatch thread >>= either throwIO pure, stop = atomically (writeTVar stopped True), forget}, thread)
   where
     executed interruption = do
+        modifyMVar_ live.state \state -> pure state{running = state.running + 1}
         outcome <- execute live interruption code
         modifyMVar live.state \state -> do
-            let ended = state{results = state.results + 1}
-            now <- fullSnapshot live ended
+            let ended = state{results = state.results + 1, running = state.running - 1}
+            (now, kept) <-
+                if ended.begun
+                    then liveScope live ended >>= \shown -> (,) <$> snapshotOf live shown ended <*> forgetting live shown ended
+                    else pure (ended.told, ended)
             let result =
                     Result
                         { shown = either (Left . render) (Right . (.shown)) outcome
@@ -149,7 +158,7 @@ begin live code forget = do
                         , change = difference state.told now
                         , values = state.saved
                         }
-            pure (ended{told = now, saved = Map.empty}, result)
+            pure (kept{told = now, saved = Map.empty}, result)
     streamOf = \case
         REPL.Standard -> Standard
         REPL.Error -> Error
@@ -273,11 +282,12 @@ liveScope live state = scopeOf state <$> onSession live.repl (Part.shown . GHC.h
 
 -- | Of what is in the interpreter, and what is still to be put there.
 fullSnapshot :: Live -> State -> IO Snapshot
-fullSnapshot live state =
-    if not state.begun
-        then pure state.told
-        else do
-            shown <- fmap (Set.delete (Value "it")) <$> liveScope live state
+fullSnapshot live state = if state.begun then liveScope live state >>= \shown -> snapshotOf live shown state else pure state.told
+
+-- | The snapshot, given what of the definitions is in scope.
+snapshotOf :: Live -> Map Hash (Set Name) -> State -> IO Snapshot
+snapshotOf live inScope state = do
+            let shown = Set.delete (Value "it") <$> inScope
             Layer{directories, environment} <- REPL.inSession live.repl sessionLayer
             Files.Path directory <- REPL.inSession live.repl Files.pwd
             program <- lookupEnv "REPLUMB_PROGRAM"
@@ -287,6 +297,27 @@ fullSnapshot live state =
                 definitions = Map.restrictKeys state.definitions (reachable state.definitions (Map.keysSet scope))
                 allSettings = Map.restrictKeys state.allSettings (foldMap Set.singleton state.current <> foldMap (Set.singleton . (.settings)) definitions)
             pure Snapshot{definitions, allSettings, scope, settings = state.current, place = Place{directory = Just directory, paths = directories, variables = environment, files = state.files, program}, number = state.results}
+
+-- | Without the definitions that nothing of those in scope leads to, which leave the interpreter too. That looks at all of them, so it waits until there are some more. A statement that runs may still use what another has replaced.
+forgetting :: Live -> Map Hash (Set Name) -> State -> IO State
+forgetting live shown state
+    | state.running > 0 || Map.size state.parts <= state.kept + state.kept `div` 32 = pure state
+    | otherwise = do
+        let kept = leadingTo (Map.keysSet shown <> Map.keysSet state.pending <> Set.filter (isLoose state) (Map.keysSet state.definitions))
+            parts = Map.restrictKeys state.parts kept
+            origins = foldMap (.origins) parts
+            isGone origin names = Set.notMember origin origins && Set.disjoint kept (Set.fromList (Map.elems names))
+            (gone, owners) = Map.partitionWithKey isGone state.owners
+        unless (Map.null gone) (onSession live.repl (Part.forget (Map.keysSet gone)))
+        pure state{definitions = Map.restrictKeys state.definitions kept, parts, owners, failures = Map.restrictKeys state.failures kept, kept = Map.size parts}
+  where
+    -- A value that isn't saved doesn't say what types it has.
+    leadingTo from
+        | types `Set.isSubsetOf` found = found
+        | otherwise = leadingTo (found <> types)
+      where
+        found = reachable state.definitions from
+        types = foldMap (Map.keysSet . scopeOf state . Part.typesIn) (Map.restrictKeys state.parts found)
 
 isLoose :: State -> Hash -> Bool
 isLoose state hash = maybe False (not . null . (.instances)) (Map.lookup hash state.definitions)
