@@ -250,7 +250,7 @@ buildOn hook request
     size = maximum [Map.findWithDefault hook.config.heavyBuild feature hook.config.sizes | feature <- features]
     features = filter (/= "ca-derivations") request.features
 
--- | Waits long enough for a turn that comes at once, as nix asks again only after 5 s.
+-- | Waits long enough for a turn that comes at once, as nix asks again only after a second.
 enqueue :: Hook -> Int -> IO Turn
 enqueue hook size = do
     (_, _, _, process) <- createProcess (proc command (arguments <> [show size, show (fromMaybe 9 hook.goesFirst)])){close_fds = True}

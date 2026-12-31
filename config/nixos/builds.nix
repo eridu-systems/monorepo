@@ -84,6 +84,8 @@ in
         }
       ) (lib.attrValues (lib.filterAttrs (_: machine: !machine.preferLocalBuildOnly) others));
       nix.settings.build-hook = "${hook} ${config.nix.package}/bin/nix ${hookConfig}";
+      # how soon nix asks again when the hook has said to wait: most modules are built in less than a second
+      nix.settings.build-poll-interval = 1;
       nix.settings.builders-use-substitutes = true;
 
       # what the hooks of all the machines ask before each build: the memory in KiB that builds may still use, cores, load
