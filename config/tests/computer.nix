@@ -64,6 +64,10 @@ pkgs.testers.runNixOSTest {
         machine.fail("pgrep chromium")
         assert "canary-public" in says("enki", "http://203.0.113.1:8000/")
 
+    with subtest("a page may draw with WebGL, which there is no graphics card for"):
+        machine.succeed("""echo "<p id=p></p><script>p.textContent = document.createElement('canvas').getContext('webgl2') ? 'canary-drawn' : 'nothing'</script>" > /srv/public/drawing.html""")
+        assert "canary-drawn" in says("enki", "http://203.0.113.1:8000/drawing.html")
+
     with subtest("neither the loopback nor a local network is reached, nor a file"):
         for address in ["http://127.0.0.1:8000/", "http://localhost:8000/", "http://192.168.1.1:8000/"]:
             assert "canary" not in says("enki", address)

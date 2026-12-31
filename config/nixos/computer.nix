@@ -71,9 +71,10 @@ let
               ${lib.concatMapStrings (way: ''
                 $socat TCP-LISTEN:${way.port},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:${way.socket} &
               '') ways}
+              # WebGL without a graphics card. Chromium calls it unsafe since 137, before which everybody had it: it compiles a page's shaders on the processor.
               exec ${
                 lib.getExe merkavah.packages.${pkgs.stdenv.hostPlatform.system}.merkavah-windows
-              } browser --profile ${profile} --patience 600 ${lib.getExe pkgs.chromium} -- --password-store=basic --proxy-server=http://127.0.0.1:3128 ${
+              } browser --profile ${profile} --patience 600 ${lib.getExe pkgs.chromium} -- --password-store=basic --enable-unsafe-swiftshader --proxy-server=http://127.0.0.1:3128 ${
                 lib.optionalString (ways != [ ]) (
                   lib.escapeShellArgs [
                     "--proxy-bypass-list=${lib.concatMapStringsSep ";" (way: way.address) ways}"
