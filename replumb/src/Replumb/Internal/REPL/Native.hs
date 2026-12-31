@@ -9,6 +9,7 @@ module Replumb.Internal.REPL.Native (
     initialise,
     declarations,
     statement,
+    forgetExpressions,
     hasLoop,
 ) where
 
@@ -35,7 +36,7 @@ import GHC.Core.SimpleOpt qualified as GHC (simpleOptExpr)
 import GHC.Core.TyCon qualified as GHC (isImplicitTyCon)
 import GHC.Core.Type qualified as GHC (definitelyUnliftedType)
 import GHC.Core.Utils qualified as Core (exprType)
-import GHC.Data.FastString qualified as GHC (FastString, unpackFS)
+import GHC.Data.FastString qualified as GHC (FastString, fsLit, unpackFS)
 import GHC.Driver.Config qualified as GHC (initSimpleOpts)
 import GHC.Driver.DynFlags qualified as GHC (gopt_unset)
 import GHC.Driver.Env qualified as GHC (hscActiveUnitId, hscInterp, runInteractiveHsc)
@@ -48,7 +49,7 @@ import GHC.Driver.Pipeline.Monad qualified as GHC (PipelineOutput (..))
 import GHC.Driver.Session qualified as GHC (updOptLevel)
 import GHC.HsToCore qualified as GHC (deSugarExpr)
 import GHC.Iface.Env qualified as GHC (lookupNameCache)
-import GHC.Linker.Loader qualified as GHC (extendLoadedEnv, getLoaderState, initLoaderState, loadDecls, loadPackages)
+import GHC.Linker.Loader qualified as GHC (deleteFromLoadedEnv, extendLoadedEnv, getLoaderState, initLoaderState, loadDecls, loadPackages)
 import GHC.Linker.Types qualified as GHC (LinkerEnv (..), LoaderState (..))
 import GHC.Runtime.Context qualified as GHC (InteractiveContext (..), extendInteractiveContext)
 import GHC.Runtime.Interpreter qualified as GHC (loadObj, lookupClosure, mkFinalizedHValue, resolveObjs, unloadObj, wormhole)
@@ -59,8 +60,8 @@ import GHC.Types.Fixity.Env qualified as GHC (FixityEnv)
 import GHC.Types.Id qualified as GHC (isDFunId, isId, mkExportedVanillaId, setIdInfo)
 import GHC.Types.Id.Info qualified as GHC (vanillaIdInfo)
 import GHC.Types.Name qualified as GHC (getOccString, mkExternalName, nameModule_maybe, nameOccName)
-import GHC.Types.Name.Env qualified as GHC (emptyNameEnv, lookupNameEnv)
-import GHC.Types.Name.Occurrence qualified as GHC (isDerivedOccName, mkVarOcc)
+import GHC.Types.Name.Env qualified as GHC (emptyNameEnv, lookupNameEnv, nonDetNameEnvElts)
+import GHC.Types.Name.Occurrence qualified as GHC (isDerivedOccName, mkVarOcc, occNameFS)
 import GHC.Types.Name.Reader qualified as GHC (RdrName (..))
 import GHC.Types.Name.Set qualified as GHC (NameSet, elemNameSet, emptyNameSet, extendNameSetList, mkNameSet)
 import GHC.Types.TyThing qualified as GHC (tyThingId)
@@ -144,6 +145,18 @@ statement session parsed = GHC.runInteractiveHsc session{GHC.hsc_IC = (GHC.hsc_I
         pure (Just (identifiers, value, fixities))
   where
     flags = GHC.ic_dflags (GHC.hsc_IC session)
+
+-- | Takes the code of expressions, which GHC compiles under a name that no input can use, out of the interpreter: evaluated, it holds on to its value.
+forgetExpressions :: GHC.Ghc ()
+forgetExpressions = do
+    interpreter <- GHC.hscInterp <$> GHC.getSession
+    let closures = maybe GHC.emptyNameEnv (GHC.closure_env . GHC.linker_env) <$> GHC.getLoaderState interpreter
+    MonadIO.liftIO do
+        expressions <- filter ((== GHC.fsLit "BCO_toplevel") . GHC.occNameFS . GHC.nameOccName) . map fst . GHC.nonDetNameEnvElts <$> closures
+        Monad.unless (null expressions) do
+            GHC.deleteFromLoadedEnv interpreter expressions
+            -- Unevaluated, the table would hold on to them.
+            closures >>= Monad.void . Exception.evaluate
 
 -- | Whether the code has a function or a list of its own that a loop may run over. Other code gains nothing from being optimised, and runs sooner if it isn't.
 hasLoop :: (Data.Data code) => code -> Bool
