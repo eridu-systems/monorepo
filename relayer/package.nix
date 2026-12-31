@@ -37,6 +37,11 @@ pkgs: {
     ];
     # They start `relayer mcp-shim` and stand-ins for `claude` and `agy`, and some run the real `agy` against a stand-in for the Gemini API.
     withPrograms = true;
+    # one waits for three minutes, the other measures
+    slow = [
+      "LateResultSpec"
+      "OverheadSpec"
+    ];
     files = [ ./scripts/smoke ];
     path = [
       pkgs.curl
@@ -49,8 +54,6 @@ pkgs: {
           claude-code = pkgs.callPackage ./nix/claude-code.nix { };
         }
       );
-      # a slow check of its own
-      TASTY_PATTERN = "!/after the 180 seconds/";
     };
   };
 }

@@ -15,6 +15,7 @@ module Differential (
     discardingChangesNothing,
 ) where
 
+import Control.Concurrent.Async qualified as Async
 import Control.Monad qualified as Monad
 import Data.Aeson ((.=))
 import Data.Aeson qualified as Aeson
@@ -64,7 +65,7 @@ discardingChangesNothing :: [Text] -> Int -> [Int] -> (Maybe Int -> IO Observati
 discardingChangesNothing ignored count points observe = do
     baseline <- observe Nothing
     HUnit.assertEqual "the requests that a conversation makes" count (length baseline.requests)
-    reports <- Monad.forM points \number -> do
+    reports <- Async.forConcurrently points \number -> do
         discarded <- observe (Just number)
         let launched = ["the CLI was started " <> Text.pack (show discarded.launches) <> " times, not " <> Text.pack (show (baseline.launches + 1)) | discarded.launches /= baseline.launches + 1]
             counted = ["the model was sent " <> Text.pack (show (length discarded.requests)) <> " requests, not " <> Text.pack (show (length baseline.requests)) | length discarded.requests /= length baseline.requests]

@@ -537,7 +537,7 @@ smokeTests =
         executable <- Environment.getExecutablePath
         claude <- writeScript (directory </> "claude") ("exec " <> show executable <> " --fake-claude " <> show (directory </> "log") <> " \"$@\"\n")
         writeFile (directory </> "token") "not-a-token\n"
-        (code, output, errors) <- Process.readProcessWithExitCode "bash" ["scripts/smoke", "--oauth-token-file", directory </> "token", "--claude", claude, "--cache-lifetime", "6", "login", "streaming", "keep-warm"] ""
+        (code, output, errors) <- Process.readProcessWithExitCode "bash" ["scripts/smoke", "--oauth-token-file", directory </> "token", "--claude", claude, "--cache-lifetime", "2", "login", "streaming", "keep-warm"] ""
         let said = output <> errors
         HUnit.assertBool said (code == Exit.ExitSuccess)
         Monad.forM_ ["ok    a wrong key is refused", "ok    message_start has the message and its usage", "ok    the CLI wrote the API's events as stream_event lines", "ok    the fork read the prompt cache", "ok    the fork was stopped before the model answered", "ok    the fork's transcript is gone", "ok    no claude process is left"] \expected ->

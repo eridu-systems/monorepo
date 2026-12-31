@@ -133,10 +133,10 @@ start_relayer() {
         accounts: [{name: "claude", kind: "claude-code", modelPrefix: "claude-", stateDirectory: $state, oauthTokenFile: $token}]}' > "$tmp/$name.json"
     "$relayer" serve "$tmp/$name.json" > "$logs/relayer.log" 2>&1 &
     pids+=("$!")
-    for _ in $(seq 60); do
+    for _ in $(seq 300); do
       curl -s -o /dev/null "http://127.0.0.1:$port/" && return 0
       kill -0 "$!" 2> /dev/null || break
-      sleep 0.5
+      sleep 0.1
     done
   done
   return 1
@@ -242,7 +242,7 @@ within() {
   shift
   until "$@"; do
     [ "$SECONDS" -lt "$deadline" ] || return 1
-    sleep 1
+    sleep 0.1
   done
 }
 
@@ -274,13 +274,14 @@ check_long_tool() {
 }
 
 check_keep_warm() {
-  local status fork_pid
+  local status fork_pid grace
   echo "keep-warm fork"
   if [ -z "$token_file" ]; then
     note "skipped: it starts a relayer of its own, which needs --oauth-token-file"
     return
   fi
-  if ! start_relayer warm 3 "$cache_lifetime" 1; then
+  grace=$(jq -n --argjson lifetime "$cache_lifetime" '[3, $lifetime / 3] | min')
+  if ! start_relayer warm "$grace" "$cache_lifetime" 1; then
     fail "a relayer of its own starts ($(tail -c 300 "$logs/relayer.log"))"
     return
   fi
@@ -291,7 +292,7 @@ check_keep_warm() {
     fail "the first request is answered (status $status: $(snippet))"
     return
   fi
-  pass "the first request is answered, and its process stops after 3 s"
+  pass "the first request is answered, and its process stops after $grace s"
   session_transcript=$(find "$state/claude/projects" -name '*.jsonl' | head -1)
   within 150 grep -q -e --fork-session "$logs/args" || {
     fail "a fork is made within 150 s of the first request"

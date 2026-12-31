@@ -43,9 +43,4 @@ lib.recursiveUpdate project {
       ;
   };
   checks.x86_64-linux = { inherit smoke; };
-  # it waits for three minutes
-  slowChecks.x86_64-linux.late-result = pkgs.runCommand "relayer-late-result" { } ''
-    ${lib.getExe project.tests.x86_64-linux.AgySpec} --pattern '/after the 180 seconds/'
-    touch $out
-  '';
 }

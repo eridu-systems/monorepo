@@ -13,7 +13,6 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as ByteString.Char8
 import Data.ByteString.Lazy.Char8 qualified as ByteString.Lazy.Char8
 import Data.Foldable qualified as Foldable
-import Data.IORef qualified as IORef
 import Data.List qualified as List
 import Data.Maybe qualified as Maybe
 import Data.Text (Text)
@@ -22,20 +21,17 @@ import Differential qualified
 import FakeAPI qualified
 import Fixture (Fixture (..), ask, askStreaming, assistant, conversation, logLines, postWithHeaders, user, waitUntil, withFixture, withModel)
 import Fixture qualified
-import GHC.Clock qualified as Clock
-import Network.HTTP.Client qualified as HTTP
-import Relayer.ClaudeCode.Options qualified as Options
+import RealClaude
 import Relayer.ClaudeCode.Process qualified as Process
 import Relayer.ClaudeCode.Stream qualified as Stream
 import Relayer.ClaudeCode.Transcript qualified as Transcript
-import Relayer.Configuration (Backend (..), Configuration (..))
+import Relayer.Configuration (Configuration (..))
 import Relayer.Messages qualified as Messages
-import ScriptSupport (slowToStop, writeScript)
+import ScriptSupport (slowToStop)
 import System.Directory qualified as Directory
 import System.Environment qualified as Environment
 import System.FilePath ((</>))
 import System.IO qualified as IO
-import System.IO.Temp qualified as Temp
 import System.Process qualified as System.Process
 import System.Timeout qualified as Timeout
 import Test.Tasty qualified as Tasty
@@ -309,79 +305,7 @@ tests =
                 Monad.void (ask fixture (conversation [user "a", assistant "b", user "c"]))
             map messageTexts requests @?= [[("user", ["a"]), ("assistant", ["b"]), ("user", ["c"])]]
             neverMentions ["system-reminder", "Primary working directory", "No response requested"] requests
-        , HUnit.testCaseInfo "relayer's overhead over a direct call of the API, for each way a request reaches the model" overhead
         ]
-
-data Timing = Timing {toAPI :: Double, firstText :: Double, whole :: Double}
-
-overhead :: IO String
-overhead = do
-    direct <- measure (FakeAPI.withFakeAPI [answer] \api -> timed api (Text.unpack api.baseURL <> "/v1/messages") (conversation hello))
-    paths <-
-        traverse
-            (\(name, run) -> (name,) <$> measure run)
-            [ ("a new conversation", relayed id [answer] \api fixture -> timedAt api fixture hello)
-            , ("a new conversation with 500 KB of history", relayed id [answer] \api fixture -> timedAt api fixture (large <> [user "again"]))
-            , ("the next message, to the running process", relayed id [answer, answer] \api fixture -> continued api fixture hello)
-            , ("the next message after 500 KB, to the running process", relayed id [answer, answer] \api fixture -> continued api fixture (large <> [user "again"]))
-            ,
-                ( "the next message, resumed after the idle grace"
-                , relayed (\configuration -> configuration{idleGrace = 1}) [answer, answer] \api fixture -> do
-                    (_, reply) <- ask fixture (conversation hello)
-                    waitUntil (null <$> sessionProcesses fixture.configuration.stateDirectory)
-                    timedAt api fixture (hello <> [Fixture.saidBack reply, user "again"])
-                )
-            ,
-                ( "a tool's result, to the process waiting for it"
-                , relayed id [paced (FakeAPI.message "tool_use" [FakeAPI.toolBlock "mcp__relayer__get_weather"]), answer] \api fixture -> do
-                    (_, called) <- ask fixture (withTools (conversation hello))
-                    timed api (endpoint fixture) (withTools (conversation (hello <> [Fixture.saidBack called, Fixture.toolResult (Fixture.toolUse called) "sunny"])))
-                )
-            ]
-    let milliseconds seconds = show (round (seconds * 1000) :: Int) <> " ms"
-        row (name, timing) = name <> ": " <> milliseconds (timing.firstText - direct.firstText) <> " to the first text, " <> milliseconds (timing.whole - direct.whole) <> " to the end; " <> milliseconds timing.toAPI <> " before the request reached the API"
-    pure (unlines (("a direct call, with the API's " <> milliseconds apiDelay <> ": " <> milliseconds direct.firstText <> " to the first text, " <> milliseconds direct.whole <> " to the end; added by relayer, the median of " <> show repetitions <> ":") : map row paths))
-  where
-    hello = [user "hello"]
-    large = concat [[user (Text.replicate 550 (Text.pack (show turn) <> " a line of the conversation's history\n")), assistant "noted"] | turn <- [1 .. 20 :: Int]]
-    answer = paced (FakeAPI.message "end_turn" [FakeAPI.textBlock "an answer"])
-    paced reply = reply{FakeAPI.delay = round (apiDelay * 1000000)}
-    apiDelay = 0.2 :: Double
-    repetitions = 5 :: Int
-    measure run = median <$> Monad.replicateM repetitions run
-    median timings = Timing{toAPI = middle (.toAPI), firstText = middle (.firstText), whole = middle (.whole)}
-      where
-        middle measured = List.sort (map measured timings) !! (length timings `div` 2)
-    relayed change replies action = withSetup [] replies \setup -> withFixture (\configuration -> change configuration{claude = setup.configuration.claude}) (action setup.api)
-    endpoint fixture = "http://127.0.0.1:" <> show fixture.port <> "/v1/messages"
-    timedAt api fixture messages = timed api (endpoint fixture) (conversation messages)
-    continued api fixture messages = do
-        (_, reply) <- ask fixture (conversation messages)
-        timedAt api fixture (messages <> [Fixture.saidBack reply, user "again"])
-
-timed :: FakeAPI.FakeAPI -> String -> Aeson.Value -> IO Timing
-timed api url body = Fixture.withManager \manager -> do
-    request <- HTTP.parseRequest url
-    start <- Clock.getMonotonicTime
-    (firstText, end) <- HTTP.withResponse request{HTTP.method = "POST", HTTP.requestHeaders = [("x-api-key", "test-key"), ("content-type", "application/json")], HTTP.requestBody = HTTP.RequestBodyLBS (Aeson.encode (streamed body))} manager \response ->
-        let loop first seen = do
-                chunk <- HTTP.brRead (HTTP.responseBody response)
-                now <- Clock.getMonotonicTime
-                let first' = maybe (if "content_block_delta" `ByteString.isInfixOf` (seen <> chunk) then Just now else Nothing) Just first
-                if ByteString.null chunk then (,now) <$> maybe (HUnit.assertFailure ("no text came back: " <> ByteString.Char8.unpack seen)) pure first else loop first' (ByteString.takeEnd 2000 (seen <> chunk))
-         in loop Nothing ByteString.empty
-    arrival <- List.find (>= start) <$> api.arrived >>= maybe (HUnit.assertFailure "the request never reached the API") pure
-    pure Timing{toAPI = arrival - start, firstText = firstText - start, whole = end - start}
-  where
-    streamed = \case
-        Aeson.Object object -> Aeson.Object (Aeson.KeyMap.insert "stream" (Aeson.Bool True) object)
-        other -> other
-
-sessionProcesses :: FilePath -> IO [FilePath]
-sessionProcesses stateDirectory = do
-    threads <- Directory.listDirectory "/proc/self/task"
-    children <- concat <$> traverse (\thread -> words . ByteString.Char8.unpack <$> ByteString.readFile ("/proc/self/task" </> thread </> "children")) threads
-    Monad.filterM (\child -> either (const False) (== Options.workingDirectory stateDirectory) <$> Exception.try @IOError (Directory.getSymbolicLinkTarget ("/proc" </> child </> "cwd"))) children
 
 discardedSteps :: [Differential.Step]
 discardedSteps =
@@ -512,37 +436,6 @@ titled :: FakeAPI.Block
 titled = (Aeson.object ["type" .= ("thinking" :: Text), "thinking" .= ("" :: Text), "signature" .= ("" :: Text)], [title "Counting the sacks.\n", title "", title "Checking the count.\n", Aeson.object ["type" .= ("signature_delta" :: Text), "signature" .= ("EqQBCgIYAhIM" :: Text)]])
   where
     title text = Aeson.object ["type" .= ("thinking_delta" :: Text), "thinking" .= (text :: Text)]
-
-data Setup = Setup {api :: FakeAPI.FakeAPI, configuration :: Configuration, directory :: FilePath}
-
-withSetup :: [(String, String)] -> [FakeAPI.Reply] -> (Setup -> IO a) -> IO a
-withSetup variables replies action = Temp.withSystemTempDirectory "claude-code" \directory -> FakeAPI.withFakeAPI replies \api -> do
-    real <- Environment.lookupEnv "RELAYER_CLAUDE" >>= maybe (ioError (userError "RELAYER_CLAUDE is not set: the dev shell of the flake sets it to the patched Claude Code")) pure
-    let exports = ["export " <> name <> "=" <> show value | (name, value) <- ("ANTHROPIC_BASE_URL", Text.unpack api.baseURL) : [("ANTHROPIC_API_KEY", "not-a-key") | "CLAUDE_CODE_OAUTH_TOKEN" `notElem` map fst variables] <> variables]
-    claude <- writeScript (directory </> "claude") (unlines (exports <> ["echo started >> " <> show (directory </> "launches"), "exec " <> show real <> " \"$@\""]))
-    rateLimits <- IORef.newIORef mempty
-    action
-        Setup
-            { api
-            , directory
-            , configuration =
-                Configuration
-                    { stateDirectory = directory </> "state"
-                    , bridge = directory </> "state" </> "bridge.sock"
-                    , backend = ClaudeCode
-                    , claude
-                    , agy = "unused"
-                    , shimCommand = ["unused"]
-                    , apiKey = ""
-                    , oauthTokenFile = Nothing
-                    , idleGrace = 60
-                    , cacheLifetime = 3600
-                    , refreshes = 0
-                    , toolTimeout = 60
-                    , rateLimits
-                    , report = \_ -> pure ()
-                    }
-            }
 
 running :: [(String, String)] -> [Messages.Message] -> [FakeAPI.Reply] -> (FakeAPI.FakeAPI -> Process.Process -> IO ()) -> IO [Aeson.Value]
 running variables seed replies action = withSetup variables replies \setup -> do
