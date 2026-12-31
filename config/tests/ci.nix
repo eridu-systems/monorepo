@@ -29,8 +29,8 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_unit("sshd.service")
     machine.succeed(
         "install -d -o ci -g ci /data/ci /data/ci/ssh /data/ci/www /data/git",
-        "runuser -u ci -- ssh-keygen -q -t ed25519 -N ''' -f /data/ci/ssh/id_ed25519",
-        "echo \"restrict,command=\\\"${check}\\\" $(cat /data/ci/ssh/id_ed25519.pub)\" > /etc/ssh/ci-keys",
+        "runuser -u ci -- ssh-keygen -q -t mldsa44-ed25519 -N ''' -f /data/ci/ssh/id_mldsa44_ed25519",
+        "echo \"restrict,command=\\\"${check}\\\" $(cat /data/ci/ssh/id_mldsa44_ed25519.pub)\" > /etc/ssh/ci-keys",
         "install -o ci /dev/null /tmp/asked",
         # not a night's
         "touch /data/ci/www/.nightly-$(date +%F)",

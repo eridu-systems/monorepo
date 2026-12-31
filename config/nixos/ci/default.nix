@@ -11,6 +11,7 @@
 }:
 let
   state = "/data/ci";
+  key = "${state}/ssh/id_mldsa44_ed25519";
   maxAgeDays = 7;
   nightlyHour = "03";
   # the branch each repo's CI follows, where it isn't main
@@ -62,7 +63,7 @@ let
         echo "$(date +%s) running $level $name $sha $ref" >"$www/.run"
         local start=$SECONDS
         local code=0
-        ssh -n -i ${state}/ssh/id_mldsa44_ed25519 -i ${state}/ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 \
+        ssh -n -i ${key} -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 \
           -o ServerAliveInterval=30 ci@mattock "$flake $level" >"$dir/$sha.log" 2>&1 || code=$?
         [ "$code" -ne 255 ] || return 1
         local result=pass
@@ -145,10 +146,7 @@ let
       mkdir -p "$www" ${state}/ssh
       started=$(date +%s)
       trap 'echo "$started ended $(date +%s)" >"$www/.run"' EXIT
-      for type in mldsa44-ed25519 ed25519; do
-        key=${state}/ssh/id_''${type//-/_}
-        [ -e "$key" ] || ssh-keygen -q -t "$type" -N "" -C ci@eridu -f "$key"
-      done
+      [ -e ${key} ] || ssh-keygen -q -t mldsa44-ed25519 -N "" -C ci@eridu -f ${key}
       now=$(date +%s)
       nightly=
       repositories=()
