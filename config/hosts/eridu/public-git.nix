@@ -30,7 +30,9 @@ in
       group = "public-git";
       useDefaultShell = true;
       openssh.authorizedKeys.keys = [
-        ''restrict,from="${mesh.hosts.${agentsHost}.address}",command="${shell}" ${mesh.hostKey.${agentsHost}}''
+        ''restrict,from="${
+          mesh.hosts.${agentsHost}.address
+        }",command="${shell}" ${mesh.hostKey.${agentsHost}}''
       ];
     };
     users.groups.public-git = { };
