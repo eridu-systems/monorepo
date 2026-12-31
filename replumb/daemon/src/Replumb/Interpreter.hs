@@ -287,16 +287,16 @@ fullSnapshot live state = if state.begun then liveScope live state >>= \shown ->
 -- | The snapshot, given what of the definitions is in scope.
 snapshotOf :: Live -> Map Hash (Set Name) -> State -> IO Snapshot
 snapshotOf live inScope state = do
-            let shown = Set.delete (Value "it") <$> inScope
-            Layer{directories, environment} <- REPL.inSession live.repl sessionLayer
-            Files.Path directory <- REPL.inSession live.repl Files.pwd
-            program <- lookupEnv "REPLUMB_PROGRAM"
-            let loose = Map.fromSet (const Set.empty) (Set.filter (isLoose state) (Map.keysSet state.parts))
-                kept hash names = not (Set.null names) || isLoose state hash
-                scope = Map.filterWithKey kept (Map.unionsWith (<>) [shown, withoutNames shown state.pending, loose])
-                definitions = Map.restrictKeys state.definitions (reachable state.definitions (Map.keysSet scope))
-                allSettings = Map.restrictKeys state.allSettings (foldMap Set.singleton state.current <> foldMap (Set.singleton . (.settings)) definitions)
-            pure Snapshot{definitions, allSettings, scope, settings = state.current, place = Place{directory = Just directory, paths = directories, variables = environment, files = state.files, program}, number = state.results}
+    let shown = Set.delete (Value "it") <$> inScope
+    Layer{directories, environment} <- REPL.inSession live.repl sessionLayer
+    Files.Path directory <- REPL.inSession live.repl Files.pwd
+    program <- lookupEnv "REPLUMB_PROGRAM"
+    let loose = Map.fromSet (const Set.empty) (Set.filter (isLoose state) (Map.keysSet state.parts))
+        kept hash names = not (Set.null names) || isLoose state hash
+        scope = Map.filterWithKey kept (Map.unionsWith (<>) [shown, withoutNames shown state.pending, loose])
+        definitions = Map.restrictKeys state.definitions (reachable state.definitions (Map.keysSet scope))
+        allSettings = Map.restrictKeys state.allSettings (foldMap Set.singleton state.current <> foldMap (Set.singleton . (.settings)) definitions)
+    pure Snapshot{definitions, allSettings, scope, settings = state.current, place = Place{directory = Just directory, paths = directories, variables = environment, files = state.files, program}, number = state.results}
 
 -- | Without the definitions that nothing of those in scope leads to, which leave the interpreter too. That looks at all of them, so it waits until there are some more. A statement that runs may still use what another has replaced.
 forgetting :: Live -> Map Hash (Set Name) -> State -> IO State
