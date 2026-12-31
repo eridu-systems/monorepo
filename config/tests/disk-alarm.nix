@@ -1,4 +1,4 @@
-# nixos/disk-alarm.nix on a disk that fills: Patricia is told once, again if she couldn't be reached, and anew after there was space.
+# nixos/disk-alarm.nix on a disk that fills: Patricia is told once of each machine's, again if she couldn't be reached, and anew after there was space.
 { pkgs }:
 pkgs.testers.runNixOSTest {
   name = "disk-alarm";
@@ -7,7 +7,13 @@ pkgs.testers.runNixOSTest {
     {
       imports = [ ../nixos/disk-alarm.nix ];
       options.eridu.agentPrograms = lib.mkOption { };
+      options.networking.wireguardMesh = lib.mkOption { };
       config = {
+        networking.hostName = "ur";
+        networking.wireguardMesh = {
+          hosts.eridu.address = "192.0.2.1";
+          loginKeyFile = "/etc/ssh/key";
+        };
         eridu.agentPrograms.patricia = {
           program = "${pkgs.writeShellScript "agent" ''
             [ ! -e /srv/patricia/away ] || exit 1
@@ -24,6 +30,12 @@ pkgs.testers.runNixOSTest {
         systemd.timers.disk-alarm.enable = false;
         systemd.services.disk-alarm.path = lib.mkBefore [
           (pkgs.writeShellScriptBin "df" "echo Use%; echo \" $(cat /srv/used)%\"")
+          (pkgs.writeShellScriptBin "sftp" ''
+            used=$(cat /srv/used-on-eridu)
+            echo "sftp> df /copies"
+            echo "        Size         Used        Avail       (root)    %Capacity"
+            echo "        1000         $used         $((100 - used))         200          1%"
+          '')
         ];
       };
     };
@@ -36,6 +48,7 @@ pkgs.testers.runNixOSTest {
         return machine.succeed("cat /srv/patricia/ledger.db 2>/dev/null || true").count("the disk:")
 
     machine.wait_for_unit("multi-user.target")
+    machine.succeed("echo 50 > /srv/used-on-eridu")
     machine.succeed(check(85))
     assert told() == 0
 
@@ -50,5 +63,12 @@ pkgs.testers.runNixOSTest {
         for used, times in [(95, 1), (80, 1), (90, 1), (79, 1), (90, 2)]:
             machine.succeed(check(used))
             assert told() == times, (used, told())
+
+    with subtest("of eridu's disk too, whatever this one's is"):
+        machine.succeed("echo 97 > /srv/used-on-eridu")
+        for _ in range(2):
+            machine.succeed(check(50))
+        assert "disk of eridu is 97% full" in machine.succeed("cat /srv/patricia/ledger.db")
+        assert told() == 3
   '';
 }
