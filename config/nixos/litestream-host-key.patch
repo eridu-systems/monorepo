@@ -1,0 +1,25 @@
+--- a/sftp/replica_client.go	2026-12-30 16:05:29.418182057 -0800
++++ b/sftp/replica_client.go	2026-12-30 16:05:29.423182053 -0800
+@@ -127,12 +127,14 @@
+ 
+ 	// Build SSH configuration & auth methods
+ 	var hostkey ssh.HostKeyCallback
++	var hostKeyAlgorithms []string
+ 	if c.HostKey != "" {
+ 		pubkey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(c.HostKey))
+ 		if err != nil {
+ 			return nil, fmt.Errorf("cannot parse sftp host key: %w", err)
+ 		}
+ 		hostkey = ssh.FixedHostKey(pubkey)
++		hostKeyAlgorithms = []string{pubkey.Type()}
+ 	} else {
+ 		slog.Warn("sftp host key not verified", "host", c.Host)
+ 		hostkey = ssh.InsecureIgnoreHostKey()
+@@ -140,6 +142,7 @@
+ 	config := &ssh.ClientConfig{
+ 		User:            c.User,
+ 		HostKeyCallback: hostkey,
++		HostKeyAlgorithms: hostKeyAlgorithms,
+ 		BannerCallback:  ssh.BannerDisplayStderr(),
+ 	}
+ 	if c.Password != "" {

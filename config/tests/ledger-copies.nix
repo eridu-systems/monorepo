@@ -39,6 +39,8 @@ let
         hub = lib.mkOption { };
         hosts = lib.mkOption { };
         hostKeys = lib.mkOption { };
+        hostKey = lib.mkOption { };
+        loginKeyFile = lib.mkOption { };
         tcpPortsFrom = lib.mkOption { };
       };
       config = {
@@ -51,6 +53,8 @@ let
           hostKeys = lib.mapAttrs (
             _: key: lib.mapAttrs (type: _: lib.fileContents "${key}/${type}.pub") types
           ) keys;
+          hostKey = lib.mapAttrs (_: key: lib.fileContents "${key}/mldsa44-ed25519.pub") keys;
+          loginKeyFile = types.mldsa44-ed25519;
         };
         networking.firewall.enable = false;
         services.openssh = {
@@ -121,6 +125,10 @@ pkgs.testers.runNixOSTest {
     served()
     begin("ask")
     begin("answer")
+
+    with subtest("ur logs in with its ML-DSA key"):
+        eridu.wait_until_succeeds("journalctl -u 'sshd*' | grep 'Accepted publickey for ledgers-of-ur .* MLDSA44-ED25519'")
+        eridu.fail("journalctl -u 'sshd*' | grep 'Accepted publickey for ledgers-of-ur .* ssh2: ED25519 '")
 
     with subtest("a power cut takes nothing that was said to be written"):
         for _ in range(2):

@@ -146,6 +146,12 @@ in
       type = lib.types.attrsOf (lib.types.attrsOf lib.types.str);
       default = { };
     };
+    hostKey = lib.mkOption {
+      description = "The one of each machine's `hostKeys` that the others know it by and let in: the ML-DSA one, if it has one.";
+      type = lib.types.attrsOf lib.types.str;
+      readOnly = true;
+      default = lib.mapAttrs (_: keys: keys.mldsa44-ed25519 or keys.ed25519) cfg.hostKeys;
+    };
     loginKeyFile = lib.mkOption {
       description = "The private ssh host key that this machine logs in to the others with: the ML-DSA one, once `hostKeys` has its public half.";
       type = lib.types.str;
@@ -281,10 +287,10 @@ in
       }
     ];
 
-    programs.ssh.knownHosts = lib.mapAttrs (name: keys: {
+    programs.ssh.knownHosts = lib.mapAttrs (name: publicKey: {
       extraHostNames = [ cfg.hosts.${name}.address ];
-      publicKey = keys.mldsa44-ed25519 or keys.ed25519;
-    }) (lib.intersectAttrs cfg.hosts cfg.hostKeys);
+      inherit publicKey;
+    }) (lib.intersectAttrs cfg.hosts cfg.hostKey);
 
     networking.firewall = {
       interfaces.wg0.allowedTCPPorts = [ 22 ];

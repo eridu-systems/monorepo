@@ -32,9 +32,9 @@ let
       replica = {
         type = "sftp";
         host = "${mesh.hosts.${keepers.${me}}.address}:22";
-        host-key = mesh.hostKeys.${keepers.${me}}.ed25519;
+        host-key = mesh.hostKey.${keepers.${me}};
         user = user me;
-        key-path = "/etc/ssh/ssh_host_ed25519_key";
+        key-path = mesh.loginKeyFile;
         path = "/copies/${service}";
         auto-recover = true;
         sync-interval = "10s";
