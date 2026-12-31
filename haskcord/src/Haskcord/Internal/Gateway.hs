@@ -70,11 +70,13 @@ newtype HandlerThrew = HandlerThrew Exception.SomeException
 
 instance Exception.Exception HandlerThrew
 
--- | Connects to the gateway as the bot, or resumes the session the resumption names, and hands each dispatch to the handler, in Discord's order, until Discord rejects the bot. The resumption holds each session from its @READY@ on, and is emptied when Discord won't resume it. Within a run, a connection resumes after the last dispatch the handler was given. A connection that ends is made again at once if it lasted 'healthyConnection' since the bot was on it, and otherwise after a wait that doubles up to a minute, which such a connection resets; so is one on which the gateway hasn't begun within 'handshakeTimeout'. What the handler throws ends it, and is thrown on.
+-- | Connects to the gateway as the bot, or resumes the session the resumption names, and hands each dispatch to the handler, in Discord's order, until Discord rejects the bot. The resumption holds each session from its @READY@ on, and is emptied when Discord won't resume it. Within a run, a connection resumes after the last dispatch the handler was given. A connection that ends is made again at once if it lasted 'healthyConnection' since the bot was on it, and otherwise after a wait that doubles up to a minute, which such a connection resets; so is one on which the gateway hasn't begun within ten seconds. What the handler throws ends it, and is thrown on.
 --
 -- Before it identifies it waits the longer, the fewer times Discord still lets it that day ('identifyingPause'), so that a program that is started over and over doesn't lose the bot its token.
-runGateway :: Account -> STM.TVar (Maybe Resumption) -> (Dispatch -> IO ()) -> IO Failure
-runGateway config resumption handler = do
+--
+-- The number is how many microseconds a second of the waits before it connects again lasts.
+runGateway :: Int -> Account -> STM.TVar (Maybe Resumption) -> (Dispatch -> IO ()) -> IO Failure
+runGateway second config resumption handler = do
     sequenceNumber <- IORef.newIORef . (>>= (.handled)) =<< STM.readTVarIO resumption
     let connectAgain wait =
             opening >>= \case
@@ -84,7 +86,7 @@ runGateway config resumption handler = do
                 Right (token, resuming, target) -> do
                     connected <- STM.newTVarIO Nothing
                     begun <- MVar.newEmptyMVar
-                    ended <- Exception.try @Exception.SomeException (withinHandshake begun (connect target (converse token resuming connected (MVar.putMVar begun ()))))
+                    ended <- Exception.try @Exception.SomeException (withinHandshake (10 * second) begun (connect target (converse token resuming connected (MVar.putMVar begun ()))))
                     healthy <-
                         STM.readTVarIO connected >>= \case
                             Nothing -> pure False
@@ -97,7 +99,7 @@ runGateway config resumption handler = do
                         Right Identify -> do
                             STM.atomically (STM.writeTVar resumption Nothing)
                             IORef.writeIORef sequenceNumber Nothing
-                            Random.randomRIO (1000000, 5000000) >>= Concurrent.threadDelay . max pause
+                            Random.randomRIO (second, 5 * second) >>= Concurrent.threadDelay . max pause
                             connectAgain nextWait
                         Left exception
                             | Just (HandlerThrew thrown) <- Exception.fromException exception -> Exception.throwIO thrown
@@ -147,8 +149,8 @@ runGateway config resumption handler = do
                     )
     connectAgain initialWait
   where
-    initialWait = 1000000
-    maximumWait = 60000000
+    initialWait = second
+    maximumWait = 60 * second
 
 -- | In seconds: the time until the count begins anew, shared among the identifies that are left, times the square of the part of them that is used. It is nothing for the first, 43 for the 500th of 1000 in a day, and 700 for the 900th.
 identifyingPause :: SessionStarts -> Double
@@ -170,19 +172,16 @@ isPassing = \case
 healthyConnection :: Time.NominalDiffTime
 healthyConnection = 60
 
-handshakeTimeout :: Int
-handshakeTimeout = 10000000
-
 data HandshakeTimedOut = HandshakeTimedOut
     deriving (Show)
 
 instance Exception.Exception HandshakeTimedOut
 
-withinHandshake :: MVar.MVar () -> IO a -> IO a
-withinHandshake begun connection = either Void.absurd id <$> Async.race watch connection
+withinHandshake :: Int -> MVar.MVar () -> IO a -> IO a
+withinHandshake limit begun connection = either Void.absurd id <$> Async.race watch connection
   where
     watch =
-        Concurrent.threadDelay handshakeTimeout >> MVar.tryReadMVar begun >>= \case
+        Concurrent.threadDelay limit >> MVar.tryReadMVar begun >>= \case
             Nothing -> Exception.throwIO HandshakeTimedOut
             Just () -> Monad.forever (Concurrent.threadDelay maxBound)
 

@@ -1,5 +1,5 @@
 -- | An account's channels as a branch of a ledger.
-module Haskcord.Mirror (mirror) where
+module Haskcord.Mirror (mirror, mirrorPaced) where
 
 import Control.Concurrent qualified as Concurrent
 import Control.Concurrent.Async qualified as Async
@@ -40,9 +40,13 @@ import Text.Read (readMaybe)
 --
 -- The mark @…/caught-up@ is at the last event before which the branch has every message. It stays behind while a server's messages are still to be fetched, so that a mirror that is stopped then starts there again.
 mirror :: Account -> Ledger -> Mark -> IO Failure
-mirror account ledger branch = do
+mirror = mirrorPaced 1_000_000
+
+-- | 'mirror', where a second of the waits before Discord is tried again lasts so many microseconds.
+mirrorPaced :: Int -> Account -> Ledger -> Mark -> IO Failure
+mirrorPaced second account ledger branch = do
     (progress, scene) <- begun ledger branch
-    here <- Mirror account ledger branch <$> IORef.newIORef scene <*> IORef.newIORef progress <*> Concurrent.newQSem 8
+    here <- Mirror second account ledger branch <$> IORef.newIORef scene <*> IORef.newIORef progress <*> Concurrent.newQSem 8
     resumption <- STM.newTVarIO Nothing
     dispatches <- STM.newTQueueIO
     -- The gateway's heartbeats are read where its dispatches are, so handling one mustn't keep it waiting.
@@ -50,10 +54,11 @@ mirror account ledger branch = do
             dispatch <- STM.atomically (STM.readTQueue dispatches)
             handle here dispatch
             for_ dispatch.position (STM.atomically . recordHandled resumption)
-    either Void.absurd id <$> Async.race handling (runGateway account resumption (STM.atomically . STM.writeTQueue dispatches))
+    either Void.absurd id <$> Async.race handling (runGateway second account resumption (STM.atomically . STM.writeTQueue dispatches))
 
 data Mirror = Mirror
-    { account :: Account
+    { second :: Int
+    , account :: Account
     , ledger :: Ledger
     , branch :: Mark
     , scene :: IORef.IORef Scene
@@ -181,7 +186,7 @@ ask here request = go 1
   where
     go wait =
         requestDecoded here.account request >>= \case
-            Left failure | isPassing failure, not (isUnreadable failure) -> Concurrent.threadDelay (wait * 1_000_000) >> go (min 60 (2 * wait))
+            Left failure | isPassing failure, not (isUnreadable failure) -> Concurrent.threadDelay (wait * here.second) >> go (min 60 (2 * wait))
             answer -> pure (either (const Nothing) Just answer)
     isUnreadable = \case
         UnexpectedResponse _ -> True

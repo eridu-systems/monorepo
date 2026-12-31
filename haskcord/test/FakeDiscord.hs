@@ -279,9 +279,9 @@ scriptResponses fake method path responses =
 leaveStarts :: FakeDiscord -> Int -> IO ()
 leaveStarts fake sessionStarts = STM.atomically (STM.modifyTVar' fake.state \current -> current{sessionStarts})
 
--- | Makes the gateway accept connections and stay silent, as a network dropping replies would.
-withholdHello :: FakeDiscord -> Bool -> IO ()
-withholdHello fake withholdingHello = STM.atomically (STM.modifyTVar' fake.state \current -> current{withholdingHello})
+-- | Makes the gateway accept the next connection and stay silent on it, as a network dropping replies would.
+withholdHello :: FakeDiscord -> IO ()
+withholdHello fake = STM.atomically (STM.modifyTVar' fake.state \current -> current{withholdingHello = True})
 
 -- | Makes the gateway refuse connections, as when Discord is down.
 refuseConnections :: FakeDiscord -> Bool -> IO ()
@@ -515,7 +515,7 @@ stopAcknowledging fake = STM.atomically (STM.modifyTVar' fake.state \current -> 
 
 gatewayApp :: FakeDiscord -> WebSockets.ServerApp
 gatewayApp fake pending =
-    STM.readTVarIO fake.state >>= \current -> case (current.refusing, current.withholdingHello) of
+    STM.atomically (STM.stateTVar fake.state \current -> (current, current{withholdingHello = False})) >>= \current -> case (current.refusing, current.withholdingHello) of
         (True, _) -> WebSockets.rejectRequest pending "refused"
         (False, True) -> WebSockets.acceptRequest pending >>= \connection -> Monad.void (Exception.try @WebSockets.ConnectionException (Monad.forever (WebSockets.receiveDataMessage connection)))
         (False, False) -> acceptGateway fake pending

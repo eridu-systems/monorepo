@@ -15,6 +15,7 @@ import FakeDiscord
 import Haskcord hiding (account)
 import Haskcord.Internal.Object (Emoji (..), Member (..), MessageObject, Reaction (..), RoleID (..), TypingStart (..), User (..))
 import Haskcord.Internal.Object qualified as Object
+import Haskcord.Mirror (mirrorPaced)
 import Kushim (Body (..), Ledger, Ref (..))
 import Kushim qualified
 import System.FilePath ((</>))
@@ -166,18 +167,15 @@ tests =
                         before <- connections
                         closeGateway fake 4000 "dropped"
                         waitUntil "the next connection" ((> before) <$> connections)
-                void (timeout 3_500_000 dropEach)
+                void (timeout 350_000 dropEach)
                 resumed <- length <$> resumes fake
-                assertBool ("resumed " <> show resumed <> " times in 3.5 s") (resumed <= 3)
+                assertBool ("resumed " <> show resumed <> " times in 0.35 s") (resumed <= 3)
         , testCase "a connection on which the gateway says nothing, or acknowledges no heartbeat, is made again" $
             withFakeDiscord 100 \fake -> withPlace fake \ledger account -> mirroring fake ledger account do
-                withholdHello fake True
+                withholdHello fake
                 stopAcknowledging fake
                 waitForDisconnection fake
-                threadDelay 3_000_000
-                withholdHello fake False
-                resumedWithin <- timeout 30_000_000 (let look = resumes fake >>= \resumed -> if null resumed then threadDelay 100_000 >> look else pure () in look)
-                resumedWithin @?= Just ()
+                waitUntil "the resume" (not . null <$> resumes fake)
         , testCase "a mirror ends when Discord won't have the bot" $
             withFakeDiscord 45000 \fake -> withPlace fake \ledger account ->
                 withAsync (mirror account ledger "discord") \running -> do
@@ -232,7 +230,7 @@ withPlace fake action = withSystemTempDirectory "haskcord" \directory -> do
     Kushim.withLedger (directory </> "ledger.db") (`action` account)
 
 mirroring :: FakeDiscord -> Ledger -> Account -> IO a -> IO a
-mirroring fake ledger account action = withAsync (mirror account ledger "discord") \_ -> waitForGateway fake >> action
+mirroring fake ledger account action = withAsync (mirrorPaced 100_000 account ledger "discord") \_ -> waitForGateway fake >> action
 
 withMirror :: (FakeDiscord -> Ledger -> Account -> IO a) -> IO a
 withMirror action = withFakeDiscord 45000 \fake -> withPlace fake \ledger account -> mirroring fake ledger account (action fake ledger account)
