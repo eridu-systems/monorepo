@@ -35,13 +35,13 @@ import Control.Monad (filterM, forever, guard, unless, void, when)
 import Data.Aeson (decodeStrictText)
 import Data.Aeson.Text (encodeToLazyText)
 import Data.ByteString qualified as ByteString
+import Data.Char (isHexDigit)
 import Data.Foldable (for_, toList, traverse_)
 import Data.Functor ((<&>))
 import Data.List qualified as List
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Char (isHexDigit)
 import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -54,9 +54,9 @@ import Kushim (Entry (..), Ledger, Mark (..), Mode (RO), Ref (..), Transaction, 
 import Kushim qualified
 import Kushim.Stream (Stream (..), withStream)
 import Merkavah.Agent hiding (wakeWhen)
+import Merkavah.Channel.Internal (Served)
 import Merkavah.Discord.Name (nameOf)
 import Merkavah.Event (Ending (..), endingOf, known, linked, newEvent, ofKinds, woken)
-import Merkavah.Channel.Internal (Served)
 import Merkavah.Feed.Source qualified as Source
 import Merkavah.Inference (Stop (Finished))
 import Merkavah.Listening (About (..), stretch)

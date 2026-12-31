@@ -270,13 +270,16 @@ foldWhenFull model branch = Agent \ledger -> forever do
 foldMessages :: Text -> Text -> Model -> ([Entry] -> Maybe [Entry]) -> Ledger -> Mark -> IO Bool
 foldMessages instructions how model shownOf ledger branch = do
     prompted <- Kushim.transact ledger (Kushim.append Nothing (part "prompt" instructions) >>= Kushim.get)
-    due <- Kushim.transact ledger $ Kushim.lookup branch >>= fmap join . traverse \end -> do
-        Kushim.at end
-        memory <- remember
-        let session = Session{last = end, model = model.name, tools = [], toolRefs = [], effort = model.effort, at = Nothing, shown, base = length shown}
-            shown = prompted : latestFolds
-            latestFolds = map ((memory.entries Map.!) . (.ref)) (latest memory)
-        pure ((end,) <$> ((\one -> one{asked = question}) <$> merging "These are folds of the channel:" session memory <|> messagesOf session (concatMap showStretch memory.recent)))
+    due <-
+        Kushim.transact ledger $
+            Kushim.lookup branch
+                >>= fmap join . traverse \end -> do
+                    Kushim.at end
+                    memory <- remember
+                    let session = Session{last = end, model = model.name, tools = [], toolRefs = [], effort = model.effort, at = Nothing, shown, base = length shown}
+                        shown = prompted : latestFolds
+                        latestFolds = map ((memory.entries Map.!) . (.ref)) (latest memory)
+                    pure ((end,) <$> ((\one -> one{asked = question}) <$> merging "These are folds of the channel:" session memory <|> messagesOf session (concatMap showStretch memory.recent)))
     case due of
         Nothing -> pure False
         Just (end, one) -> do
