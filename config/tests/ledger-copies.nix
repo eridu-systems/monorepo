@@ -38,7 +38,6 @@ let
         address = lib.mkOption { };
         hub = lib.mkOption { };
         hosts = lib.mkOption { };
-        hostKeys = lib.mkOption { };
         hostKey = lib.mkOption { };
         loginKeyFile = lib.mkOption { };
         tcpPortsFrom = lib.mkOption { };
@@ -50,9 +49,6 @@ let
           hub = "eridu";
           hosts.ur.address = "192.168.1.2";
           hosts.eridu.address = "192.168.1.1";
-          hostKeys = lib.mapAttrs (
-            _: key: lib.mapAttrs (type: _: lib.fileContents "${key}/${type}.pub") types
-          ) keys;
           hostKey = lib.mapAttrs (_: key: lib.fileContents "${key}/mldsa44-ed25519.pub") keys;
           loginKeyFile = types.mldsa44-ed25519;
         };

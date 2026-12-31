@@ -1,4 +1,4 @@
-# The public repository, which cgit shows at git.eridu.systems. Only the publisher (nixos/publish) writes it: its key lets it run git on this repository and nothing else.
+# The public repository, which cgit shows at git.eridu.systems. Only the agents' machine, for the publisher (nixos/publish), writes it: its key lets it run git on this repository and nothing else.
 {
   config,
   lib,
@@ -23,23 +23,15 @@ in
       readOnly = true;
       default = "/data/public-git/monorepo.git";
     };
-    key = lib.mkOption {
-      description = "The publisher's key, by which it also pushes to GitHub.";
-      type = lib.types.str;
-      default = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBesme0DcvOUonwEyIvL8eCgLq2I8DvM/fQdAKzKCcob";
-    };
   };
   config = {
     users.users.public-git = {
       isSystemUser = true;
       group = "public-git";
       useDefaultShell = true;
-      openssh.authorizedKeys.keys =
-        map (key: ''restrict,from="${mesh.hosts.${agentsHost}.address}",command="${shell}" ${key}'')
-          [
-            cfg.key
-            mesh.hostKeys.${agentsHost}.mldsa44-ed25519
-          ];
+      openssh.authorizedKeys.keys = [
+        ''restrict,from="${mesh.hosts.${agentsHost}.address}",command="${shell}" ${mesh.hostKey.${agentsHost}}''
+      ];
     };
     users.groups.public-git = { };
     programs.git.config = [ { safe.directory = cfg.repository; } ];

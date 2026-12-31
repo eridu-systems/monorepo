@@ -49,11 +49,8 @@ in
     isSystemUser = true;
     group = "deploy";
     useDefaultShell = true;
-    openssh.authorizedKeys.keys = lib.concatMap (
-      name:
-      map (key: ''restrict,from="${mesh.hosts.${name}.address}" ${key}'') (
-        lib.attrValues mesh.hostKeys.${name}
-      )
+    openssh.authorizedKeys.keys = map (
+      name: ''restrict,from="${mesh.hosts.${name}.address}" ${mesh.hostKey.${name}}''
     ) deployed;
   };
   users.groups.ci = { };

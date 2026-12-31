@@ -182,10 +182,10 @@ pkgs.testers.runNixOSTest {
         assert built(adze, unsigned) == ["mattock", "adze"]
 
     with subtest("the login gives a nix daemon and nothing else"):
-        said = eridu.succeed("ssh -i /etc/ssh/host_ed25519 nixbuild@mattock 'echo shell' < /dev/null 2>&1 || true")
+        said = eridu.succeed("ssh -i /etc/ssh/host_mldsa44-ed25519 nixbuild@mattock 'echo shell' < /dev/null 2>&1 || true")
         assert "shell" not in said, said
-        eridu.succeed("nix store info --store 'ssh-ng://nixbuild@mattock?ssh-key=/etc/ssh/host_mldsa44-ed25519'")
-        trusted = eridu.succeed("nix store info --json --store 'ssh-ng://nixbuild@mattock?ssh-key=/etc/ssh/host_ed25519'")
+        eridu.fail("ssh -o BatchMode=yes -o IdentitiesOnly=yes -i /etc/ssh/host_ed25519 nixbuild@mattock < /dev/null")
+        trusted = eridu.succeed("nix store info --json --store 'ssh-ng://nixbuild@mattock?ssh-key=/etc/ssh/host_mldsa44-ed25519'")
         assert '"trusted":false' in trusted.replace(" ", ""), trusted
 
     with subtest("without a builder, eridu waits and adze builds its own"):

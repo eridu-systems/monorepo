@@ -1,12 +1,15 @@
-# What nixos/deploy and nixos/builder.nix read of the mesh, for their tests: ur, whose key is given, may log in from wherever it is.
+# What nixos/deploy and nixos/builder.nix read of the mesh, for their tests: eridu and ur, whose key is given, may log in from wherever they are.
 { key }:
 { lib, ... }:
 {
   options.networking.wireguardMesh = {
-    hosts = lib.mkOption { default.ur.address = "*"; };
-    hostKeys = lib.mkOption {
-      default.eridu = { };
-      default.ur.mldsa44-ed25519 = key;
+    hosts = lib.mkOption {
+      default.eridu.address = "*";
+      default.ur.address = "*";
+    };
+    hostKey = lib.mkOption {
+      default.eridu = key;
+      default.ur = key;
     };
   };
 }

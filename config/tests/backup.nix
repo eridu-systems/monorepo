@@ -11,12 +11,12 @@ let
       ];
       options.networking.wireguardMesh = {
         hosts = lib.mkOption { };
-        hostKeys = lib.mkOption { };
+        hostKey = lib.mkOption { };
       };
       config = {
         networking.hostName = name;
         networking.wireguardMesh.hosts.mattock.address = "*";
-        networking.wireguardMesh.hostKeys.mattock.mldsa44-ed25519 = builtins.readFile "${agentKey}/key.pub";
+        networking.wireguardMesh.hostKey.mattock = builtins.readFile "${agentKey}/key.pub";
         services.openssh.enable = true;
         virtualisation.emptyDiskImages = [ 512 ];
         environment.systemPackages = [ pkgs.btrfs-progs ];

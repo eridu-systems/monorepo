@@ -9,7 +9,6 @@
 let
   mesh = config.networking.wireguardMesh;
   me = config.networking.hostName;
-  hostKeys = config.networking.wireguardMesh.hostKeys;
   reportPort = 5001;
   machine =
     hostName: builder:
@@ -117,14 +116,9 @@ in
         isSystemUser = true;
         group = "nixbuild";
         useDefaultShell = true;
-        openssh.authorizedKeys.keys = lib.concatLists (
-          lib.mapAttrsToList (
-            name: keys:
-            map (key: ''restrict,from="${mesh.hosts.${name}.address}",command="${acceptBuilds}" ${key}'') (
-              lib.attrValues keys
-            )
-          ) (removeAttrs hostKeys [ me ])
-        );
+        openssh.authorizedKeys.keys = lib.mapAttrsToList (
+          name: key: ''restrict,from="${mesh.hosts.${name}.address}",command="${acceptBuilds}" ${key}''
+        ) (removeAttrs mesh.hostKey [ me ]);
       };
     })
     # the hub's sshd has no AllowUsers: one name in it would shut everyone else out

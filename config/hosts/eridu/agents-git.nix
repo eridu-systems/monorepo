@@ -15,12 +15,11 @@ in
     isSystemUser = true;
     group = "agents-git";
     useDefaultShell = true;
-    openssh.authorizedKeys.keys = map (
-      key:
+    openssh.authorizedKeys.keys = [
       ''restrict,from="${
         mesh.hosts.${agentsHost}.address
-      }",command="${lib.getExe pkgs.rrsync} -wo ${directory}" ${key}''
-    ) (lib.attrValues mesh.hostKeys.${agentsHost});
+      }",command="${lib.getExe pkgs.rrsync} -wo ${directory}" ${mesh.hostKey.${agentsHost}}''
+    ];
   };
   users.groups.agents-git = { };
   # git compares the path that the link leads to; a list, as only that adds to another module's safe.directory

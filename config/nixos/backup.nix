@@ -23,14 +23,16 @@ in
             subvolume."/persist".snapshot_dir = "/persist/${snapshots}";
           };
         };
-        sshAccess = map (key: {
-          inherit key;
-          roles = [
-            "source"
-            "info"
-            "send"
-          ];
-        }) (lib.attrValues mesh.hostKeys.mattock);
+        sshAccess = [
+          {
+            key = mesh.hostKey.mattock;
+            roles = [
+              "source"
+              "info"
+              "send"
+            ];
+          }
+        ];
       };
       services.openssh.settings.AllowUsers = [ "btrbk@${mesh.hosts.mattock.address}" ];
     })

@@ -14,7 +14,7 @@ let
         subnet = lib.mkOption { default = "192.168.1.0/24"; };
         address = lib.mkOption { default = config.networking.primaryIPAddress; };
         hosts = lib.mkOption { default.ur.address = "*"; };
-        hostKeys = lib.mkOption { default.ur.mldsa44-ed25519 = builtins.readFile "${agentKey}/key.pub"; };
+        hostKey = lib.mkOption { default.ur = builtins.readFile "${agentKey}/key.pub"; };
       };
     };
 in
@@ -72,7 +72,6 @@ pkgs.testers.runNixOSTest {
         ../hosts/eridu/gitd.nix
       ];
       services.openssh.enable = true;
-      services.publicGit.key = builtins.readFile "${agentKey}/key.pub";
       users.users.ada.isNormalUser = true;
       services.nginx.virtualHosts = lib.genAttrs [ "git.eridu.systems" "private.git.eridu.systems" ] (_: {
         useACMEHost = lib.mkForce null;
@@ -119,7 +118,7 @@ pkgs.testers.runNixOSTest {
         assert ur.succeed("stat -c %a /home/fable").strip() == "700"
         eridu.wait_until_succeeds("grep main /data/git/fable/tale.git/HEAD")
 
-    with subtest("the publisher's key writes the public repository, and reaches nothing else"):
+    with subtest("ur's key writes the public repository, and reaches nothing else"):
         ur.succeed("git init -q -b main /tmp/monorepo && git -C /tmp/monorepo commit -q --allow-empty -m public")
         ssh = "GIT_SSH_COMMAND='ssh -i /etc/ssh/ssh_host_mldsa44_ed25519_key'"
         ur.succeed(f"{ssh} git -C /tmp/monorepo push -q public-git@eridu:/data/public-git/monorepo.git main")

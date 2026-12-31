@@ -160,9 +160,9 @@ in
         group = "deploy";
         useDefaultShell = true;
         extraGroups = [ "systemd-journal" ];
-        openssh.authorizedKeys.keys = map (
-          key: ''restrict,from="${mesh.hosts.${cfg.from}.address}",command="${lib.getExe onRequest}" ${key}''
-        ) (lib.attrValues mesh.hostKeys.${cfg.from});
+        openssh.authorizedKeys.keys = [
+          ''restrict,from="${mesh.hosts.${cfg.from}.address}",command="${lib.getExe onRequest}" ${mesh.hostKey.${cfg.from}}''
+        ];
       };
     })
     {
