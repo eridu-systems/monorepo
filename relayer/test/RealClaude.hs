@@ -1,9 +1,9 @@
 -- | The real Claude Code, the executable of @RELAYER_CLAUDE@, behind a script that points it at a stand-in for the model's API.
 module RealClaude (Setup (..), withSetup) where
 
-import FakeAPI qualified
 import Data.IORef qualified as IORef
 import Data.Text qualified as Text
+import FakeAPI qualified
 import Relayer.Configuration (Backend (..), Configuration (..))
 import ScriptSupport (writeScript)
 import System.Environment qualified as Environment
@@ -40,4 +40,3 @@ withSetup variables replies action = Temp.withSystemTempDirectory "claude-code" 
                     , report = \_ -> pure ()
                     }
             }
-

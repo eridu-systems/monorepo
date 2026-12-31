@@ -1,8 +1,6 @@
 -- | How long relayer takes, which nothing is asserted of: it is to be read.
 module OverheadSpec (tests) where
 
-import FakeAPI qualified
-import Fixture qualified
 import Control.Exception qualified as Exception
 import Control.Monad qualified as Monad
 import Data.Aeson qualified as Aeson
@@ -11,16 +9,18 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as ByteString.Char8
 import Data.List qualified as List
 import Data.Text qualified as Text
+import FakeAPI qualified
 import Fixture (Fixture (..), ask, assistant, conversation, user, waitUntil, withFixture, withTools)
+import Fixture qualified
 import GHC.Clock qualified as Clock
 import Network.HTTP.Client qualified as HTTP
+import RealClaude
 import Relayer.ClaudeCode.Options qualified as Options
+import Relayer.Configuration (Configuration (..))
 import System.Directory qualified as Directory
 import System.FilePath ((</>))
 import Test.Tasty qualified as Tasty
 import Test.Tasty.HUnit qualified as HUnit
-import RealClaude
-import Relayer.Configuration (Configuration (..))
 
 tests :: Tasty.TestTree
 tests = HUnit.testCaseInfo "relayer's overhead over a direct call of the API, for each way a request reaches the model" overhead
@@ -95,4 +95,3 @@ sessionProcesses stateDirectory = do
     threads <- Directory.listDirectory "/proc/self/task"
     children <- concat <$> traverse (\thread -> words . ByteString.Char8.unpack <$> ByteString.readFile ("/proc/self/task" </> thread </> "children")) threads
     Monad.filterM (\child -> either (const False) (== Options.workingDirectory stateDirectory) <$> Exception.try @IOError (Directory.getSymbolicLinkTarget ("/proc" </> child </> "cwd"))) children
-
