@@ -160,7 +160,7 @@ withModel action = do
 
 -- | A message of the agent's mirror, by its number.
 onDiscord :: Int -> Text -> Text -> NominalDiffTime -> Text -> Haskcord.Event
-onDiscord number place by hour text = Haskcord.Event{channel, message = Haskcord.MessageID (fromIntegral number), by = Just person, at = zoned hour, what = Haskcord.Said{text, answers = Nothing, forwarded = False, pings = False, attachments = []}, before = Nothing}
+onDiscord number place by hour text = Haskcord.Event{channel, message = Haskcord.MessageID (fromIntegral number), by = Just person, at = zoned hour, what = Haskcord.Said{text, answers = Nothing, forwarded = False, pings = Nothing, attachments = []}, before = Nothing}
   where
     channel = Haskcord.Channel{id = Haskcord.ChannelID 1, name = place, server = if "@" `Text.isPrefixOf` place then Nothing else Just (Haskcord.GuildID 1), within = Nothing}
     person = Haskcord.Person{id = Haskcord.UserID 1, name = by, who = if by == "nammu" then Haskcord.You else Haskcord.Human}

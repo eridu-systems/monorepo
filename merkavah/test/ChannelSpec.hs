@@ -58,6 +58,10 @@ tests = testCase "on a served ledger one is answered and hears reactions, which 
                 [(known "in" entry, known "by" entry, known "answers" entry, entry.event.text) | entry <- reactions] @?= [(Just "board/general", Just "Enki", Just "@Nammu, nine sacks?", "🐐"), (Just "board/general", Just "Ada", Just "It was ten, says @Nammu.", "👍")]
                 newest >>= (@?= answer)
                 length <$> of' ledger "nammu" (ofKind ".woken") >>= (@?= 1)
+                says "Ada" "@Enki counts them, .@Nammu."
+                hearing ledger "heard" 5
+                threadDelay 500_000
+                length <$> of' ledger "nammu" (ofKind ".woken") >>= (@?= 1)
                 off <- Kushim.transact shared (Kushim.query (ofKind "said"))
                 [(known "by" entry, entry.parent, entry.event.text) | entry <- off, entry.event.text `elem` ["🐐", "🌾", "👍"]] @?= [(Just "Enki", Just question.ref, "🐐"), (Just "nammu", Just question.ref, "🌾"), (Just "Ada", Just answer.ref, "👍")]
                 -- where it has said nothing yet, it hears nothing by itself

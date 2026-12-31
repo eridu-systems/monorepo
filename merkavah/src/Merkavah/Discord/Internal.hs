@@ -48,7 +48,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, getCurrentTime, utcToZonedTime, zonedTimeToUTC, zonedTimeZone)
-import Haskcord (Account (..), Action (..), Answered (..), Attachment (..), Channel (..), ChannelID, Event (..), Failure (TokenUnreadable), MessageID (..), Person (..), Typing (..), Upload (..), UserID, Who (You), account)
+import Haskcord (Account (..), Action (..), Answered (..), Attachment (..), Channel (..), ChannelID, Event (..), Failure (TokenUnreadable), MessageID (..), Person (..), Ping (..), Typing (..), Upload (..), UserID, Who (You), account)
 import Haskcord qualified
 import Kushim (Entry (..), Ledger, Mark (..), Mode (RO), Ref (..), Transaction, Where (..), ofKind)
 import Kushim qualified
@@ -134,7 +134,7 @@ passing window calls branch = Agent \ledger -> do
                     _ -> pure []
         _ -> pure []
     asQuoted event Answered{message, by, text = quoted} =
-        quoted <&> \text -> Event{channel = event.channel, message, by, at = utcToZonedTime (zonedTimeZone event.at) (Haskcord.sentAt message), what = Said{text, answers = Nothing, forwarded = False, pings = False, attachments = []}, before = Nothing}
+        quoted <&> \text -> Event{channel = event.channel, message, by, at = utcToZonedTime (zonedTimeZone event.at) (Haskcord.sentAt message), what = Said{text, answers = Nothing, forwarded = False, pings = Nothing, attachments = []}, before = Nothing}
     wasShown ledger message = not . null <$> onBranch ledger branch (Kushim.query (Kushim.newest 1 (aboutMessage message)))
 
 -- | What happened to the message.
@@ -179,13 +179,18 @@ isYou = maybe False ((== You) . (.who))
 isWithin :: NominalDiffTime -> Event -> Event -> Bool
 isWithin window earlier later = zonedTimeToUTC later.at `diffUTCTime` zonedTimeToUTC earlier.at < window
 
--- | Has the agent act on what calls it once its sender has paused, so that it answers a burst of messages once: two seconds after the last of them, if they aren't typing the next, and at most a minute after the call. If a turn that went on anyway has read them all by then, none is started.
+-- | Has the agent act on what calls it once its sender has paused, so that it answers a burst of messages once: two seconds after the last of them, if they aren't typing the next, and at most a minute after the call. If a turn that went on anyway has read them all by then, none is started, and @.\@alice@ starts none.
 wakeWhen :: (Event -> Bool) -> Mark -> Agent
-wakeWhen calls branch = Agent \ledger -> forever do
+wakeWhen called branch = Agent \ledger -> forever do
     (end, ()) <- awaitOn ledger branch (guard . not . null <$> bursts calls)
     getCurrentTime >>= Kushim.transact ledger . pausedCall calls branch >>= \case
         Just call -> void (appendAfter ledger branch end (void (Kushim.extend branch (woken call))))
         Nothing -> threadDelay 500_000
+  where
+    calls event = called event && not (isQuiet event.what)
+    isQuiet = \case
+        Said{pings} -> pings == Just Quiet
+        _ -> False
 
 -- | A call that is to wake the agent of the branch at the time, as its sender has paused by then.
 pausedCall :: (Event -> Bool) -> Mark -> UTCTime -> Transaction RO (Maybe Ref)
@@ -233,7 +238,7 @@ typingSince = List.foldl' note Map.empty
 -- | Whether it is a message that is addressed to the agent: a direct message, a mention of it or of a role it has, or a reply to it that pings.
 mentions :: Event -> Bool
 mentions event = case event.what of
-    Said{pings} -> pings
+    Said{pings} -> isJust pings
     _ -> False
 
 -- | Whether it is a message with the name in it, as a word.

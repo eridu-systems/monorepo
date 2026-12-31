@@ -45,7 +45,7 @@ import Merkavah.Discord.Internal qualified as Internal
 import Merkavah.Me (Me (..), asMe)
 import Replumb.Client (Display)
 
--- | Says the text, of any length, in a channel or to a person: @say me "#general" "…"@, @say me "\@alice" "…"@. A name after an @\@@ pings its owner, and @:name:@ is an emoji of the server. Files in it are attached.
+-- | Says the text, of any length, in a channel or to a person: @say me "#general" "…"@, @say me "\@alice" "…"@. A name after an @\@@ pings its owner, @.\@@ without waking an agent, and @:name:@ is an emoji of the server. Files in it are attached.
 say :: Me -> Text -> Text -> IO ()
 say me place text = sayWith me place text []
 

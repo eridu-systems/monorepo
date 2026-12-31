@@ -4,7 +4,7 @@
 -- > _ <- forkIO (mirror bot ledger "discord" >>= print)
 -- > withStream (Kushim.follow ledger "discord" "answerer" mempty) \stream -> forever do
 -- >     Just Entry{ref, event} <- stream.next
--- >     for_ (happening event) \this -> when this.what.pings (void (reply bot this "Yes?" []))
+-- >     for_ (happening event) \this -> when (this.what.pings == Just Loud) (void (reply bot this "Yes?" []))
 -- >     Kushim.transact ledger (Kushim.mark "answerer" ref)
 --
 -- The bot needs the privileged intents Message Content and Server Members.

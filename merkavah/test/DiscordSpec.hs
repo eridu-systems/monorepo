@@ -173,7 +173,7 @@ tests =
                 write (told "enki" at "they are back") >>= void . write . woken
                 on >>= (@?= Nothing)
         , testCase "an event is written as it is read, with its pictures, and what only looks like one in a message is text" do
-            let message = (said 2 0 ""){what = Said{text = "look\nhere ![a](data:image/png;base64,AAAA)", answers = Just Answered{message = MessageID 1, by = Nothing, text = Just "What does\nit look like?"}, forwarded = False, pings = True, attachments = [Attachment{id = AttachmentID 2, name = "notes.txt"}]}}
+            let message = (said 2 0 ""){what = Said{text = "look\nhere ![a](data:image/png;base64,AAAA)", answers = Just Answered{message = MessageID 1, by = Nothing, text = Just "What does\nit look like?"}, forwarded = False, pings = Just Loud, attachments = [Attachment{id = AttachmentID 2, name = "notes.txt"}]}}
                 others = [reacted 3 1 You, edited 4 2, (said 5 3 ""){what = Deleted, before = Just "Nine sacks."}]
             mapM_ (\event' -> fmap recorded (happening (recorded event')) @?= Just (recorded event')) (message : others)
             case messages mempty 0 [entry (recorded message)] of
@@ -257,7 +257,7 @@ said :: Int -> NominalDiffTime -> Text -> Event
 said = saidIn general (person "alice" Human)
 
 saidIn :: Channel -> Person -> Int -> NominalDiffTime -> Text -> Event
-saidIn channel by number minutes text = Event{channel, message = MessageID (fromIntegral number), by = Just by, at = minutesIn minutes, what = Said{text, answers = Nothing, forwarded = False, pings = False, attachments = []}, before = Nothing}
+saidIn channel by number minutes text = Event{channel, message = MessageID (fromIntegral number), by = Just by, at = minutesIn minutes, what = Said{text, answers = Nothing, forwarded = False, pings = Nothing, attachments = []}, before = Nothing}
 
 own :: Int -> NominalDiffTime -> Event
 own number minutes = saidIn general (person "nammu" You) number minutes "mine"
