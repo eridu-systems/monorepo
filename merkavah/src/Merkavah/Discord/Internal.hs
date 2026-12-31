@@ -6,6 +6,7 @@ module Merkavah.Discord.Internal (
     Event (..),
     copyFrom,
     wakeWhen,
+    pausedCall,
     mentions,
     names,
     passing,
@@ -28,7 +29,7 @@ module Merkavah.Discord.Internal (
 import Control.Applicative ((<|>))
 import Control.Concurrent (threadDelay)
 import Control.Exception (displayException, throwIO)
-import Control.Monad (filterM, forever, unless, void, when)
+import Control.Monad (filterM, forever, guard, unless, void, when)
 import Data.Aeson (decodeStrictText)
 import Data.Aeson.Text (encodeToLazyText)
 import Data.ByteString qualified as ByteString
@@ -180,14 +181,20 @@ isWithin window earlier later = zonedTimeToUTC later.at `diffUTCTime` zonedTimeT
 -- | Has the agent act on what calls it once its sender has paused, so that it answers a burst of messages once: two seconds after the last of them, if they aren't typing the next, and at most a minute after the call. If a turn that went on anyway has read them all by then, none is started.
 wakeWhen :: (Event -> Bool) -> Mark -> Agent
 wakeWhen calls branch = Agent \ledger -> forever do
-    (end, waiting) <- awaitOn ledger branch ((\found -> if null found then Nothing else Just found) <$> bursts calls)
-    typings <- onBranch ledger (mirrorOf branch) (typingSince <$> Kushim.query (Kushim.newest 100 mempty))
-    time <- getCurrentTime
-    case filter (hasPaused time typings) waiting of
-        burst : _ -> void (appendAfter ledger branch end (void (Kushim.extend branch (woken burst.call))))
-        [] -> threadDelay 500_000
+    (end, ()) <- awaitOn ledger branch (guard . not . null <$> bursts calls)
+    getCurrentTime >>= Kushim.transact ledger . pausedCall calls branch >>= \case
+        Just call -> void (appendAfter ledger branch end (void (Kushim.extend branch (woken call))))
+        Nothing -> threadDelay 500_000
+
+-- | A call that is to wake the agent of the branch at the time, as its sender has paused by then.
+pausedCall :: (Event -> Bool) -> Mark -> UTCTime -> Transaction RO (Maybe Ref)
+pausedCall calls branch time = do
+    typings <- on (mirrorOf branch) (typingSince <$> Kushim.query (Kushim.newest 100 mempty))
+    waiting <- on branch (bursts calls)
+    pure ((.call) <$> List.find (hasPaused typings) waiting)
   where
-    hasPaused time typings burst =
+    on mark reading = Kushim.lookup mark >>= foldMap (\end -> Kushim.at end >> reading)
+    hasPaused typings burst =
         time `diffUTCTime` burst.called > 60 || time `diffUTCTime` burst.latest > 2 && maybe True (\typed -> time `diffUTCTime` typed > 10) (Map.lookup burst.from typings)
 
 -- | What somebody said in a channel from a call on that the agent hasn't acted on: its last call, when the first was, and when the last message was.

@@ -1,7 +1,6 @@
 -- | What an agent hears of a mirror of Discord, and what its model sees of that.
 module DiscordSpec (tests) where
 
-import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (withAsync)
 import Control.Monad (forM, void)
 import Data.ByteString qualified as ByteString
@@ -114,43 +113,46 @@ tests =
                     map (\event -> event.message) found @?= map MessageID [7, 8, 9]
         , testCase "a burst of messages wakes the agent once, when its sender has paused" $
             withLedger \ledger -> do
-                let ago seconds event = (\time -> Event{channel = event.channel, message = event.message, by = event.by, at = utcToZonedTime utc (addUTCTime (negate seconds) time), what = event.what, before = Nothing}) <$> getCurrentTime
-                    write event = void (Kushim.transact ledger (Kushim.extend "nammu" (recorded event)))
-                    wokenBy = Kushim.transact ledger do
-                        Kushim.lookup "nammu" >>= mapM_ Kushim.at
-                        map (.ref) <$> Kushim.query (ofKind ".woken")
+                start <- getCurrentTime
+                let after seconds = addUTCTime seconds start
+                    says seconds event = Kushim.transact ledger (Kushim.extend "nammu" (recorded (at' (after seconds) event)))
+                    mirrored = void . Kushim.transact ledger . Kushim.extend "nammu/discord"
+                    wakes seconds = Kushim.transact ledger (Discord.pausedCall calls "nammu" (after seconds))
+                    wake call = void (Kushim.transact ledger (Kushim.extend "nammu" (woken call)))
                     asked = do
                         at <- now
                         void (Kushim.transact ledger (Kushim.extend "nammu" (request at "claude" Low [] 0 [])))
-                    Agent start = Discord.wakeWhen calls "nammu"
+                void (says 0 (said 1 0 "Nammu?"))
+                void (says 1.2 (said 2 0 "how much barley"))
+                wakes 2.4 >>= (@?= Nothing)
+                void (says 2.4 (said 3 0 "came?"))
+                mirrored (typed Typing{channel = general.id, by = UserID 1, at = utcToZonedTime utc (after 2.4)})
+                wakes 6.4 >>= (@?= Nothing)
+                mirrored (recorded (at' (after 6.4) (said 4 0 "from the canal")))
+                void (says 6.4 (said 4 0 "from the canal"))
+                wakes 8.3 >>= (@?= Nothing)
+                wakes 8.5 >>= maybe (assertFailure "it isn't woken") wake
+                wakes 9.9 >>= (@?= Nothing)
+                asked
+                -- a turn that goes on anyway reads the next
+                void (says 9.9 (said 5 0 "Nammu!"))
+                asked
+                wakes 13.4 >>= (@?= Nothing)
+                -- and what comes after its request is for another
+                void (says 13.4 (said 6 0 "and wheat?"))
+                wakes 16.9 >>= maybe (assertFailure "it isn't woken") wake
+                asked
+                void (says 107 (said 7 0 "thanks"))
+                wakes 111 >>= (@?= Nothing)
+        , testCase "the agent is woken once the pause has passed" $
+            withLedger \ledger -> do
+                time <- getCurrentTime
+                called <- Kushim.transact ledger (Kushim.extend "nammu" (recorded (at' (addUTCTime (-1.5) time) (said 1 0 "Nammu?"))))
+                let Agent start = Discord.wakeWhen calls "nammu"
+                    wokenBy = Kushim.lookup "nammu" >>= mapM_ Kushim.at >> map (.event) <$> Kushim.query (ofKind ".woken")
                 withAsync (start ledger) \_ -> do
-                    ago 0 (said 1 0 "Nammu?") >>= write
-                    threadDelay 1_200_000
-                    ago 0 (said 2 0 "how much barley") >>= write
-                    threadDelay 1_200_000
-                    wokenBy >>= (@?= 0) . length
-                    ago 0 (said 3 0 "came?") >>= write
-                    began <- getCurrentTime
-                    void (Kushim.transact ledger (Kushim.extend "nammu/discord" (typed Typing{channel = general.id, by = UserID 1, at = utcToZonedTime utc began})))
-                    threadDelay 4_000_000
-                    wokenBy >>= (@?= 0) . length
-                    ago 0 (said 4 0 "from the canal") >>= \last' -> Kushim.transact ledger (Kushim.extend "nammu/discord" (recorded last')) >> write last'
-                    threadDelay 3_500_000
-                    wokenBy >>= (@?= 1) . length
-                    asked
-                    -- a turn that goes on anyway reads the next
-                    ago 0 (said 5 0 "Nammu!") >>= write
-                    asked
-                    threadDelay 3_500_000
-                    wokenBy >>= (@?= 1) . length
-                    -- and what comes after its request is for another
-                    ago 0 (said 6 0 "and wheat?") >>= write
-                    threadDelay 3_500_000
-                    wokenBy >>= (@?= 2) . length
-                    asked
-                    ago (-90) (said 7 0 "thanks") >>= write
-                    threadDelay 1_500_000
-                    wokenBy >>= (@?= 2) . length
+                    found <- timeout 20_000_000 (Kushim.transact ledger (wokenBy >>= \events -> if null events then Kushim.retry else pure events))
+                    found @?= Just [woken called]
         , testCase "a message is worked on until the turn that it began is over, whatever else wakes the agent" $
             withLedger \ledger -> do
                 at <- now
@@ -234,6 +236,7 @@ tests =
                 naming ledger ("`![a goat](" <> short ref <> ")`") >>= (@?= ("`![a goat](" <> short ref <> ")`"))
         ]
   where
+    at' time event = Event{channel = event.channel, message = event.message, by = event.by, at = utcToZonedTime utc time, what = event.what, before = Nothing}
     entry event = Entry{ref = Ref (Text.replicate 64 "a"), parent = Nothing, event}
     isText = \case
         Text _ -> True

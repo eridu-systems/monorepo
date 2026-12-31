@@ -172,17 +172,17 @@ tests =
                 let reply = pure . Stream . cachedStream
                 withReplies (\seen -> reply (if maxTokens seen == Just (Number 1) then [("cache_read_input_tokens", 30_000)] else [("cache_creation_input_tokens", 30_000)])) \url seen -> do
                     let chosen = (small url){cached = 2}
-                        pricing = CachePricing{timeToLive = 2, writeMultiplier = 2, readMultiplier = 0.7}
+                        pricing = CachePricing{timeToLive = 2, writeMultiplier = 2, readMultiplier = 1}
                     running ledger (agentOf chosen (\_ -> pure "") <> keepWarmAt pricing chosen) do
                         tell ledger "nammu" "ninshubur" "Good night."
                         ended ledger "nammu" 1
-                        void (timeout 20_000_000 (awaitOn ledger "nammu" (guard . (== 3) . length <$> Kushim.query (ofKind ".refreshed"))))
+                        void (timeout 20_000_000 (awaitOn ledger "nammu" (guard . (== 2) . length <$> Kushim.query (ofKind ".refreshed"))))
                         tell ledger "nammu" "ninshubur" "Good morning."
                         ended ledger "nammu" 2
                         first : later <- seen
-                        let (refreshes, others) = splitAt 3 later
-                        map withoutLimit refreshes @?= replicate 3 (withoutLimit first)
-                        map maxTokens refreshes @?= replicate 3 (Just (Number 1))
+                        let (refreshes, others) = splitAt 2 later
+                        map withoutLimit refreshes @?= replicate 2 (withoutLimit first)
+                        map maxTokens refreshes @?= replicate 2 (Just (Number 1))
                         map isRewritten <$> onLedger ledger "nammu" (Kushim.query (ofKind ".request")) >>= (@?= [True, False])
                         length others @?= 1
         , testCase "a cache is worth keeping until it has cost as much as writing it, and one that is lost twice isn't" do

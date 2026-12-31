@@ -12,7 +12,8 @@ import Data.Text qualified as Text
 import Facetious (Address (UnixSocket), Listener (..), connect, dial, identity, listenAt, newKeys, serve)
 import Kushim (Entry (..), Event (..))
 import Kushim qualified
-import Kushim.Remote (Access (Writing), serveLedger, withRemoteLedger)
+import Kushim.Internal.Remote (serveLedgerWithin, withRemoteLedgerWithin)
+import Kushim.Remote (Access (Writing))
 import Merkavah.Event
 import Merkavah.Moment (now)
 import Merkavah.Run (tell)
@@ -55,9 +56,9 @@ tests =
             [service, person] <- mapM (const newKeys) [1, 2 :: Int]
             let address = UnixSocket (directory </> "socket")
                 served :: IO a -> IO a
-                served action = Kushim.withLedger (directory </> "ledger.db") \ledger -> bracket (listenAt address) Socket.close \socket -> withAsync (serve Listener{keys = service, socket} (pure . Just) \_ -> serveLedger Writing ledger) (const action)
+                served action = Kushim.withLedger (directory </> "ledger.db") \ledger -> bracket (listenAt address) Socket.close \socket -> withAsync (serve Listener{keys = service, socket} (pure . Just) \_ -> serveLedgerWithin 1 Writing ledger) (const action)
                 asPerson :: Opening
-                asPerson = withRemoteLedger (dial address >>= connect person (== identity service))
+                asPerson = withRemoteLedgerWithin 1 (dial address >>= connect person (== identity service))
             at <- now
             served $ asPerson \ledger -> Kushim.transact ledger (void (Kushim.extend "nammu" (told "scout" at "Wake up.")))
             watchBranch asPerson "nammu" mempty \branch -> watchAgents asPerson \agents -> do
