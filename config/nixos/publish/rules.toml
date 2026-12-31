@@ -45,5 +45,6 @@ regexTarget = "line"
 regexes = [
   '''"entityKey": "[0-9a-z-]{36}"''',
   '''--property=StandardInput=file:/tmp/shared/key --property=RemainAfterExit=yes''',
+  '''lib\.mapAttrs \(_: keys: keys\.mldsa44-ed25519 or keys\.ed25519\)''',
   '''combine :: ML_KEM\.SharedSecret ML_KEM_768 -> X25519\.DhSecret''',
 ]

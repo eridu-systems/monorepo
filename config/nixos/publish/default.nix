@@ -37,6 +37,7 @@ let
   program = pkgs.writeShellApplication {
     inherit name;
     runtimeInputs = [
+      pkgs.coreutils
       pkgs.git
       pkgs.gitleaks
       pkgs.openssh
