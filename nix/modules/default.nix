@@ -47,7 +47,7 @@ let
   # The registrations of these packages and of all that they need, each as `part` of it has them.
   packageDatabase =
     part: libraries:
-    pkgs.runCommand "packages" { nativeBuildInputs = [ ghc ]; } ''
+    pkgs.runCommand "packages" (addressed // { nativeBuildInputs = [ ghc ]; }) ''
       mkdir $out
       for package in ${
         toString (
@@ -357,7 +357,10 @@ let
               packageDatabase lib.id ([ library ] ++ librariesOf extended.depends)
             }:
           ''}${linked}/bin/${name} --color=never "$@"
-        '';
+        ''
+        // {
+          compiled = tested.modules.Main.object;
+        };
       specs = lib.filter (lib.hasSuffix "Spec") (lib.attrNames ours);
     in
     if extended.modules ? Main then
@@ -489,11 +492,12 @@ let
                 }
             ) programs;
             tests = if tests == null then { } else testsOf library root tests;
-            # but for `tests.outside`, which need what a build doesn't have, and `tests.slow`: those are only built
+            # but for `tests.outside`, which need what a build doesn't have, and `tests.slow`: those are only compiled
             tested = pkgs.runCommand "${name}-tested" {
               allowSubstitutes = false;
               runs = lib.mapAttrsToList (
-                spec: if lib.elem spec (tests.outside or [ ] ++ tests.slow or [ ]) then lib.id else run
+                spec: script:
+                if lib.elem spec (tests.outside or [ ] ++ tests.slow or [ ]) then script.compiled else run script
               ) library.tests;
             } "touch $out";
             slow = tests.slow or [ ];
