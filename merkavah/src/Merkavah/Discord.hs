@@ -19,6 +19,7 @@ module Merkavah.Discord (
     passing,
     passedOn,
     workingFor,
+    channels,
     talk,
 
     -- * For the agent's statements, which give a message by some words of it: it is the newest with them

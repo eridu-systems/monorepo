@@ -13,6 +13,7 @@ module Merkavah.Discord.Internal (
     passedOn,
     workingFor,
     unread,
+    channels,
     talk,
     around,
 
@@ -22,6 +23,7 @@ module Merkavah.Discord.Internal (
     react,
     asBot,
     find,
+    shortOf,
     findShown,
     files,
 ) where
@@ -39,7 +41,8 @@ import Data.List qualified as List
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, isNothing, listToMaybe, mapMaybe)
+import Data.Char (isHexDigit)
+import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -47,19 +50,17 @@ import Data.Text.Lazy qualified as Lazy
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, getCurrentTime, utcToZonedTime, zonedTimeToUTC, zonedTimeZone)
 import Haskcord (Account (..), Action (..), Answered (..), Attachment (..), Channel (..), ChannelID, Event (..), Failure (TokenUnreadable), MessageID (..), Person (..), Typing (..), Upload (..), UserID, Who (You), account)
 import Haskcord qualified
-import Kushim (Entry (..), Ledger, Mark (..), Mode (RO), Ref, Transaction, Where (..), ofKind)
+import Kushim (Entry (..), Ledger, Mark (..), Mode (RO), Ref (..), Transaction, Where (..), ofKind)
 import Kushim qualified
 import Kushim.Stream (Stream (..), withStream)
 import Merkavah.Agent hiding (wakeWhen)
 import Merkavah.Discord.Name (nameOf)
 import Merkavah.Event (Ending (..), endingOf, known, linked, newEvent, ofKinds, woken)
-import Merkavah.Feed (Happenings (..))
-import Merkavah.Feed.Talk (Happening, Message (..), stretch)
-import Merkavah.Feed.Talk qualified as Talk
+import Merkavah.Channel.Internal (Served)
+import Merkavah.Feed.Source qualified as Source
 import Merkavah.Inference (Stop (Finished))
-import Merkavah.Listening (About (..))
+import Merkavah.Listening (About (..), stretch)
 import Merkavah.Listening qualified as Listening
-import Merkavah.Moment (Moment (..))
 import Merkavah.Projection (lastRequest)
 import Merkavah.Standing (Doing (Working), Standing (..), standing)
 import Merkavah.Viewing (viewed)
@@ -296,13 +297,19 @@ named = map (word . nameOf)
 asBot :: Ledger -> Mark -> Event -> (Account -> Event -> IO (Either Failure a)) -> IO a
 asBot ledger branch event action = joinedOn ledger branch >>= \bot -> action bot event >>= accepted
 
--- | The newest message with the words in it, by the agent itself or by others: one that the agent was shown, or any on its account, as its own messages are. The name that a message has in the memory finds it too, among the last thousand events.
+-- | The newest message with the words in it, by the agent itself or by others: one that the agent was shown, or any on its account, as its own messages are. The name that a message has in the memory finds it too, among the last thousand events, and so does the one that a "feed" event has for it.
 find :: Bool -> Ledger -> Mark -> Text -> IO (Maybe Event)
 find own ledger branch words' =
     findShown own ledger branch words' >>= \case
         Just message -> pure (Just message)
-        Nothing -> joinedMirror ledger branch >>= maybe (pure Nothing) (\mirror -> (<|>) <$> among mirror (Kushim.newest 1000 happenings) <*> among mirror (Kushim.newest 100 (happenings <> mayHave words')))
+        Nothing -> joinedMirror ledger branch >>= maybe (pure Nothing) (\mirror -> if Text.length words' == 8 && Text.all isHexDigit words' then byName mirror Nothing else (<|>) <$> among mirror (Kushim.newest 1000 happenings) <*> among mirror (Kushim.newest 100 (happenings <> mayHave words')))
   where
+    -- a thousand at a time, as most are new
+    byName mirror before = do
+        page <- onBranch ledger mirror (Kushim.query (Kushim.newest 1000 (foldMap Kushim.upTo before <> happenings)))
+        case (List.find (\event -> isSaid event && shortOf event.message == words') (map snd (Haskcord.happened page)), listToMaybe page) of
+            (Nothing, Just oldest) | Just oldest.ref /= before -> byName mirror (Just oldest.ref)
+            (found, _) -> pure found
     among mirror condition = newestWith own words' <$> onBranch ledger mirror (Kushim.query condition)
 
 -- | 'find' among those that the agent was shown alone.
@@ -373,25 +380,20 @@ changesTo place messages = filter (is \this -> isChange this && this.message `Se
         Deleted -> True
         _ -> False
 
--- | What is said on the agent's account, for its feed.
-talk :: Happenings
-talk = from Nothing
+-- | The channels of these names on the agent's account, for 'Merkavah.Feed.writeFeed', which never has a direct message.
+channels :: [Text] -> Source.Source
+channels places = Source.Source{name = "discord", opened = \ledger _ use -> use ledger, channels = \branch -> pure (Map.fromList [(place, channelOn (mirrorOf branch) place) | place <- places])}
   where
-    from start = Happenings \ledger branch -> do
-        page <- onBranch ledger (mirrorOf branch) (Kushim.query (Kushim.oldest 1000 (foldMap Kushim.since start <> happenings)))
-        pure (map (heardAs . snd) (Haskcord.happened page), from ((.ref) <$> listToMaybe (reverse page) <|> start))
+    channelOn mirror place = Source.Channel{branch = mirror, own = happeningIn place <> Where "header ->> '$.\".server\"' IS NOT NULL AND coalesce(header ->> '$.did', '') NOT IN ('reacted', 'unreacted')" [], shownAs}
+    shownAs entry = pure entry.event{Kushim.header = foldMap (Map.singleton "name" . shortOf . (.message)) (Haskcord.happening entry.event) <> Map.delete "in" entry.event.header, Kushim.body = Kushim.Text (Haskcord.inWords entry.event.text)}
 
-heardAs :: Event -> Happening
-heardAs event = case event.what of
-    Said{text, answers} -> Talk.Said Message{name = own, place = event.channel.name, by = maybe "somebody" (.name) event.by, isOwn = isOwn event, isPrivate = isNothing event.channel.server, at = Moment event.at, text = Haskcord.inWords text, answers = (\answered -> nameIn answered.message) <$> answers}
-    Edited{text} -> Talk.Edited own (Haskcord.inWords text)
-    Deleted -> Talk.Deleted own
-    Reacted{} -> Talk.Reacted own
-    Unreacted{} -> Talk.Unreacted own
-  where
-    own = nameIn event.message
-    -- as the ledger has it
-    nameIn (MessageID number) = Text.show number
+-- | The start of its name, by which 'find' finds it.
+shortOf :: MessageID -> Text
+shortOf message = let Ref hash = nameOf message in Text.take 8 hash
+
+-- | Where 'Merkavah.Feed.feed' finds folds, of which there are none on the agent's account.
+talk :: Maybe Served
+talk = Nothing
 
 textOf :: Event -> Text
 textOf event = case event.what of

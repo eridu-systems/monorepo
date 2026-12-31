@@ -16,20 +16,23 @@ module Merkavah.Channel.Internal (
     find,
     findMissed,
     unread,
+    channels,
     talk,
     around,
 
     -- * Parts
+    open,
+    unreached,
+    arriving,
     copying,
     post,
     said,
 ) where
 
 import Codec.Serialise (Serialise)
-import Control.Applicative ((<|>))
 import Control.Exception (Exception, Handler (..), IOException, catches, displayException)
 import Control.Monad (filterM, forever, guard, unless, void, when)
-import Data.Char (isAlphaNum)
+import Data.Char (isAlphaNum, isHexDigit)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (for_, toList, traverse_)
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -43,16 +46,14 @@ import Data.Text qualified as Text
 import Data.Time (Day (ModifiedJulianDay), NominalDiffTime, UTCTime (..), diffUTCTime)
 import Facetious (ConnectionFailure)
 import Haskcord qualified
-import Kushim (Entry (..), Event (..), Ledger, Mark (..), Mode (RO, RW), Ref, Transaction, Where (..), ofKind, written)
+import Kushim (Entry (..), Event (..), Ledger, Mark (..), Mode (RO, RW), Ref, SQLData (..), Transaction, Where (..), ofKind, written)
 import Kushim qualified
 import Kushim.Stream (Source (..), Stream (..), withStream)
 import Merkavah.Agent hiding (wakeWhen)
 import Merkavah.Agent qualified as Agent
 import Merkavah.Event
-import Merkavah.Feed (Happenings (..))
-import Merkavah.Feed.Talk (Happening (Reacted), stretch)
-import Merkavah.Feed.Talk qualified as Talk
-import Merkavah.Listening (About (..), deaf, hasOpened, hasRead, missed, newestFifty, passedOn, sinceRead)
+import Merkavah.Feed.Source qualified as Source
+import Merkavah.Listening (About (..), deaf, hasOpened, hasRead, missed, newestFifty, passedOn, sinceRead, stretch)
 import Merkavah.Moment (Moment, instant, now, sleep)
 import Merkavah.Pointing (carried, missing, nowhere, pointed)
 import Merkavah.Run (withOwnLedger)
@@ -118,7 +119,7 @@ copying source served window calls branch = Agent \ledger -> do
             end <- listToMaybe . map (.ref) <$> Kushim.transact source (Kushim.query (Kushim.newest 1 mempty))
             end <$ Kushim.transact ledger (traverse_ reached end)
     -- The order in which events arrived is one for all marks, so one place in it is enough.
-    withStream (arriving source start) \stream -> forever do
+    withStream (arriving (ofKind "said") source start) \stream -> forever do
         next <- stream.next
         for_ next \entry -> do
             (passed, unheard) <- Kushim.transact source do
@@ -150,16 +151,16 @@ copying source served window calls branch = Agent \ledger -> do
                 oldest : _ | length within == length page -> (<> within) <$> pagesTo oldest.ref
                 _ -> pure within
 
--- | What is said on the ledger after the event, on whichever mark or none, as it arrives.
-arriving :: Ledger -> Maybe Ref -> Source Entry
-arriving source start = Source \consume -> do
+-- | The events that meet the condition after the one on the ledger, on whichever mark or none, as they arrive.
+arriving :: Where -> Ledger -> Maybe Ref -> Source Entry
+arriving condition source start = Source \consume -> do
     position <- newIORef (start, [])
     let next =
             readIORef position >>= \case
                 (_, entry : later) -> Just entry <$ writeIORef position (Just entry.ref, later)
                 (handled, []) -> do
                     new <- Kushim.transact source do
-                        new <- Kushim.query (Kushim.oldest 100 (foldMap Kushim.since handled <> ofKind "said"))
+                        new <- Kushim.query (Kushim.oldest 100 (foldMap Kushim.since handled <> condition))
                         if null new then Kushim.retry else pure new
                     writeIORef position (handled, new) >> next
     consume Stream{next}
@@ -248,7 +249,7 @@ find ledger own name = do
         (host, channel) <- Text.breakOn "/" <$> known "in" entry
         Message (ledgerOf host) . Mark <$> Text.stripPrefix "/" channel <*> linked ".name" entry
 
--- | The newest message with these words in it by somebody else, whether the agent heard it or not, on the ledgers that it listens to, or that who it is a fork of does.
+-- | The message whose ref begins so, or the newest with these words in it by somebody else, whether the agent heard it or not, on the ledgers that it listens to, or that who it is a fork of does.
 findMissed :: Ledger -> Mark -> Text -> IO (Maybe Message)
 findMissed ledger own words' = do
     originals <- mapMaybe (known "original") <$> onBranch ledger own (Kushim.query (ofKind ".began"))
@@ -256,8 +257,9 @@ findMissed ledger own words' = do
     listToMaybe . concat <$> traverse there (nubOrd [ledgerOf name | mark <- Map.keys marks, listener <- own.name : originals, Just name <- [Text.stripPrefix (hears (Mark listener) "").name mark.name]])
   where
     there served = open served \shared -> Kushim.transact shared do
+        named <- if Text.length words' >= 8 && Text.all isHexDigit words' then Kushim.query (Kushim.newest 1 (ofKind "said" <> Where "ref GLOB ?" [SQLText (words' <> "*")])) else pure []
         found <- filter (\entry -> known "by" entry /= Just own.name && has words' (textOf entry)) <$> Kushim.query (Kushim.newest 100 (ofKind "said" <> mayHave words'))
-        concat <$> traverse (\entry -> map (\channel -> Message served channel entry.ref) . toList <$> channelOf entry) (take 1 (reverse found))
+        concat <$> traverse (\entry -> map (\channel -> Message served channel entry.ref) . toList <$> channelOf entry) (take 1 (named <> reverse found))
 
 -- | How far the agent has come on the ledger of the name.
 hears :: Mark -> Text -> Mark
@@ -291,33 +293,19 @@ around ledger own Message{served, channel, ref} = do
     hasOpened ledger own messages
     pure messages
 
--- | What is said in the channels of the ledger, for an agent's feed. While the ledger can't be reached, that is nothing.
-talk :: Served -> Happenings
-talk served = from Nothing Map.empty Set.empty
+-- | The channels of the ledger, for 'Merkavah.Feed.writeFeed'.
+channels :: Served -> Source.Source
+channels served = Source.Source{name = served.name, opened = \_ _ -> open served, channels = \_ -> Map.fromList . map channel . filter (not . Text.elem '/' . (.name)) . Map.keys <$> Kushim.marks}
   where
-    from lastOff ends known' = Happenings \_ own ->
-        open served (new own lastOff ends known') `catches` unreached \_ -> pure ([], from lastOff ends known')
-    new own lastOff ends known' shared = do
-        -- before the lines are read, so that all that is on one by now is found there
-        offs <- pages shared lastOff (pure ()) (ofKind "said" <> Where "header ->> '$.answers' IS NOT NULL" [])
-        ends' <- Kushim.transact shared Kushim.marks
-        let moved = Map.differenceWith (\end before -> if end == before then Nothing else Just end) ends' ends
-        said' <- concat <$> traverse (\(channel, end) -> map (channel,) <$> pages shared (Map.lookup channel ends) (Kushim.at end) (ofKind "said")) (Map.toList moved)
-        -- a line that forked off another has what was said before
-        let fresh = Map.fromList [(entry.ref, (channel, entry)) | (channel, entry) <- reverse said', entry.ref `Set.notMember` known']
-            known'' = known' <> Map.keysSet fresh
-            messages = mapMaybe (uncurry (messageBy own)) (sortOn (\(_, entry) -> instant <$> timeOf entry) (Map.elems fresh))
-            reactions = [Reacted (written message) | entry <- offs, entry.ref `Set.notMember` known'', message <- toList (saidOff entry)]
-        pure (map Talk.Said messages <> reactions, from ((.ref) <$> listToMaybe (reverse offs) <|> lastOff) ends' known'')
-    pages shared start look condition = do
-        page <- Kushim.transact shared (look >> Kushim.query (Kushim.oldest 500 (foldMap Kushim.since start <> condition)))
-        case listToMaybe (reverse page) of
-            Nothing -> pure []
-            Just end -> (page <>) <$> pages shared (Just end.ref) look condition
-    messageBy own channel entry = do
-        by <- known "by" entry
-        at <- timeOf entry
-        Just Talk.Message{name = written entry.ref, place = placeOf served channel, by, isOwn = by == own.name, isPrivate = False, at, text = textOf entry, answers = known "answers" entry}
+    channel mark = (mark.name, Source.Channel{branch = mark, own = ofKind "said", shownAs})
+    shownAs entry = do
+        answers <- foldMap (Kushim.query . ofRef) (linked "answers" entry)
+        let event = heard "" (listToMaybe answers) entry (textOf entry)
+        pure event{header = Map.insert "name" (Text.take 8 (Text.drop 4 (written entry.ref))) (Map.delete "in" event.header)}
+
+-- | Where 'Merkavah.Feed.feed' finds folds.
+talk :: Served -> Maybe Served
+talk = Just
 
 said :: Mark -> Maybe Ref -> Moment -> Text -> Event
 said own answers at = newEvent "said" ([("by", own.name)] <> [("answers", written it) | Just it <- [answers]] <> timed at)

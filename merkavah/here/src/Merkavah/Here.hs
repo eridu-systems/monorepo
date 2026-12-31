@@ -65,7 +65,7 @@ react :: Text -> Text -> IO ()
 react words' emoji = current >>= \me -> Talk.react me words' emoji
 {-# DEPRECATED react "react me, of Merkavah.Talk" #-}
 
--- | Shows the conversation that a message in a channel or on Discord is part of, whether you were in it or not, given as 'reply' takes the message, such as by words from a "feed" event: @conversation "how much barley"@.
+-- | Shows the conversation that a message in a channel or on Discord is part of, whether you were in it or not, given as 'reply' takes the message, or by the name that a "feed" event has for it: @conversation "3f9a2c17"@.
 conversation :: Text -> IO Display
 conversation words' = current >>= (`Talk.conversation` words')
 {-# DEPRECATED conversation "conversation me, of Merkavah.Talk" #-}

@@ -49,7 +49,7 @@ reply me words' text =
 react :: Me -> Text -> Text -> IO ()
 react me words' emoji = toMessage me words' (\ledger own message -> Discord.react ledger own message emoji) (\ledger own message -> embedded me.fileAt ledger emoji >>= Channel.react ledger own message)
 
--- | Shows the conversation that a message in a channel or on Discord is part of, whether you were in it or not, given as 'reply' takes the message, such as by words from a "feed" event: @conversation me "how much barley"@.
+-- | Shows the conversation that a message in a channel or on Discord is part of, whether you were in it or not, given as 'reply' takes the message, or by the name that a "feed" event has for it: @conversation me "3f9a2c17"@.
 conversation :: Me -> Text -> IO Display
 conversation me words' = toMessage me words' (\ledger own message -> Discord.around ledger own message >>= messages ledger) (\ledger own message -> Channel.around ledger own message >>= messages ledger)
 

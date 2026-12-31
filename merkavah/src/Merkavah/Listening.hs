@@ -1,5 +1,5 @@
 -- | What an agent hears of a conversation, wherever that is: what calls it, with what was said shortly before, and what is said shortly after that or after its own words.
-module Merkavah.Listening (About (..), passedOn, deaf, missed, tellUnread, unreadIn, people, newestFifty, sinceRead, hasRead, hasOpened, shownBy) where
+module Merkavah.Listening (About (..), passedOn, deaf, missed, tellUnread, unreadIn, newestFifty, stretch, sinceRead, hasRead, hasOpened, shownBy) where
 
 import Control.Monad (guard, unless, void, when)
 import Data.Containers.ListUtils (nubOrd)
@@ -18,7 +18,7 @@ import Kushim (Entry (..), Event (..), Ledger, Mark (..), Mode (..), Ref, Transa
 import Kushim qualified
 import Merkavah.Agent (appendAfter, onBranch, readerMark)
 import Merkavah.Event (known, linked, newEvent, ofKinds, timeOf, timed, woken)
-import Merkavah.Moment (Moment, shown)
+import Merkavah.Moment (Moment, instant, shown)
 import Merkavah.Moment qualified as Moment
 import Merkavah.Word (isNamedIn)
 
@@ -118,6 +118,14 @@ unreadIn now unread = Text.intercalate "\n" (map line (take 8 places) <> ["and "
     clock time = if day time == day now then Text.drop 11 (shown time) else shown time
     day = Text.take 10 . shown
     several count what = Text.show count <> " " <> what <> (if count == 1 then "" else "s")
+
+-- | Of the messages up to one and those after it, both oldest first, the conversation around it: at most sixty each way, up to a silence of five minutes.
+stretch :: [Entry] -> [Entry] -> [Entry]
+stretch before after = reverse back <> drop 1 (untilPause (take 1 back <> after))
+  where
+    back = untilPause (reverse before)
+    untilPause entries = take 60 (map fst (takeWhile (\(entry, neighbour) -> maybe True (isNear entry) neighbour) (zip entries (Nothing : map Just entries))))
+    isNear one other = maybe True ((< 5 * 60) . abs) (diffUTCTime <$> (instant <$> timeOf one) <*> (instant <$> timeOf other))
 
 -- | The names in a sentence, of more than three the first three.
 people :: NonEmpty Text -> Text

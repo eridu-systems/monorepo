@@ -1,8 +1,8 @@
 -- | The agents of a ledger, and which of them run.
-module Merkavah.Roster (Listed (..), roster, enlist) where
+module Merkavah.Roster (Listed (..), roster, enlist, claim) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (filterM, join, void)
+import Control.Monad (filterM, join, void, when)
 import Data.List (nub, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -60,6 +60,18 @@ enlist ledger branch = do
     void $ Kushim.transact ledger do
         start <- Kushim.append Nothing (newEvent ".started-in" (("directory", Text.pack directory) : timed at) (Text.unlines (nub (maybeToList own <> others))))
         Kushim.mark (startMark branch) start
+
+-- | Whether this process is the one that the mark stands for, which it becomes if the last one has ended.
+claim :: Ledger -> Mark -> IO Bool
+claim ledger mark = do
+    own <- maybeToList <$> (getProcessID >>= processOf . Text.show)
+    before <- Kushim.transact ledger (Kushim.lookup mark >>= traverse Kushim.get)
+    others <- filterM isRunning (filter (`notElem` own) (foldMap processesOf before))
+    if null others
+        then Kushim.transact ledger do
+            still <- (== fmap (.ref) before) <$> Kushim.lookup mark
+            still <$ when (still && fmap processesOf before /= Just own) (Kushim.append Nothing (newEvent ".claimed" [] (Text.unlines own)) >>= Kushim.mark mark)
+        else pure False
 
 startMark :: Mark -> Mark
 startMark branch = Mark (branch.name <> "/process")

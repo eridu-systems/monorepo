@@ -17,7 +17,7 @@ import Kushim (Entry (..), Event (..), Ledger, Mark (..), Mode (..), Ref, Transa
 import Kushim qualified
 import Merkavah.Agent
 import Merkavah.Event
-import Merkavah.Feed (tellFeed)
+import Merkavah.Feed.Reading (tellFeed)
 import Merkavah.Inference (Call (..), Coming (..), InferenceFailed (..), Request (..), Response (..), Stop (Truncated), Usage (..), askedToWait, inferEach, takesFiles, wait)
 import Merkavah.Inference qualified as Inference
 import Merkavah.Listening (tellUnread)

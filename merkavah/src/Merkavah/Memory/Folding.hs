@@ -1,12 +1,12 @@
 -- | An agent's memory: summaries of its past, and summaries of those, which its requests show in the place of what no longer fits.
 --
 -- Meant to be imported qualified, as @Folding@.
-module Merkavah.Memory.Folding (past, writeFolds, writeFoldsBy, telling, pastUntilFull, foldWhenFull, isFoldBranch) where
+module Merkavah.Memory.Folding (past, writeFolds, writeFoldsBy, telling, pastUntilFull, foldWhenFull, isFoldBranch, foldMessages, unfolded) where
 
 import Control.Applicative ((<|>))
 import Control.Concurrent.Async (mapConcurrently)
 import Control.Exception (throwIO)
-import Control.Monad (forever, void, when)
+import Control.Monad (forever, join, void, when)
 import Data.Aeson.Text (encodeToLazyText)
 import Data.Foldable (toList)
 import Data.List (dropWhileEnd, find, partition)
@@ -30,7 +30,8 @@ import Merkavah.Fork (nameOf)
 import Merkavah.Inference (Stop (Refused))
 import Merkavah.Memory.Cut (Node (..), Stretch (..), begins, cut, fitting, prices, size)
 import Merkavah.Model (Model (..))
-import Merkavah.Moment (now, shown, sleep)
+import Merkavah.Moment (now, sleep)
+import Merkavah.Moment qualified as Moment
 import Merkavah.Picture (naming)
 import Merkavah.Projection
 import Merkavah.View (estimate)
@@ -263,6 +264,57 @@ foldWhenFull model branch = Agent \ledger -> forever do
     -- together, as each covers what follows the one before it
     Kushim.transact ledger (mapM_ (Kushim.extend branch) folds)
 
+-- | Folds the messages of a branch that no agent works on, if a fold of them or of six folds is due, and says whether one was. The model has the instructions, and is asked for what the text says. The messages since the last fold are due once the function gives what is shown of them.
+--
+-- Where another branch has a fold after the same event, the branch goes on from that.
+foldMessages :: Text -> Text -> Model -> ([Entry] -> Maybe [Entry]) -> Ledger -> Mark -> IO Bool
+foldMessages instructions how model shownOf ledger branch = do
+    prompted <- Kushim.transact ledger (Kushim.append Nothing (part "prompt" instructions) >>= Kushim.get)
+    due <- Kushim.transact ledger $ Kushim.lookup branch >>= fmap join . traverse \end -> do
+        Kushim.at end
+        memory <- remember
+        let session = Session{last = end, model = model.name, tools = [], toolRefs = [], effort = model.effort, at = Nothing, shown, base = length shown}
+            shown = prompted : latestFolds
+            latestFolds = map ((memory.entries Map.!) . (.ref)) (latest memory)
+        pure ((end,) <$> ((\one -> one{asked = question}) <$> merging "These are folds of the channel:" session memory <|> messagesOf session (concatMap showStretch memory.recent)))
+    case due of
+        Nothing -> pure False
+        Just (end, one) -> do
+            there <- Kushim.transact ledger (Kushim.query (covering one.covers <> ofKind "folded"))
+            fold <- case find ((== Just end) . (.parent)) there of
+                Just fold -> pure fold.ref
+                Nothing -> write how model ledger branch one >>= Kushim.transact ledger . Kushim.append (Just end)
+            True <$ Kushim.transact ledger (Kushim.mark branch fold)
+  where
+    -- a request needs a message that isn't the system's
+    question = newEvent "asked" []
+    covering = \case
+        Events{last = end} -> Kushim.links ".last" end
+        Folds refs -> Kushim.links ".folds" (NonEmpty.last refs)
+    messagesOf session messages = do
+        events <- NonEmpty.nonEmpty messages
+        shown <- shownOf messages
+        let times = map Moment.shown (mapMaybe timeOf messages)
+            (from, to) = (listToMaybe times, listToMaybe (reverse times))
+            end = (NonEmpty.last events).ref
+        Just Due{level = 1, covers = Events{first = (NonEmpty.head events).ref, last = end, stretches = pure (estimate messages)}, from, to, place = end, session, context = session.shown <> shown, prompt = foldPrompt from to "These were the newest messages of the channel.", asked = question, instead = "(There is no fold of this: the model gave none.)"}
+
+-- | The messages of the branch since its last fold.
+unfolded :: Transaction RO [Entry]
+unfolded = concatMap showStretch . (.recent) <$> remember
+
+-- | The folds that none covers, with those that have one of the newest six leaves under them opened.
+latest :: Memory -> [Folded]
+latest memory = concatMap opened memory.tops
+  where
+    newest = Set.fromList (map (.ref) (take 6 (reverse memory.leaves)))
+    opened fold = case fold.covers of
+        Folds refs | any isNewest children -> concatMap opened children where children = map (memory.folds Map.!) (toList refs)
+        _ -> [fold]
+    isNewest fold = case fold.covers of
+        Events{} -> fold.ref `Set.member` newest
+        Folds refs -> any (isNewest . (memory.folds Map.!)) refs
+
 -- | Whether a fold of some branch is written there.
 isFoldBranch :: Mark -> Bool
 isFoldBranch mark = foldsIn `Text.isInfixOf` mark.name
@@ -270,7 +322,7 @@ isFoldBranch mark = foldsIn `Text.isInfixOf` mark.name
 foldsIn :: Text
 foldsIn = "/folds/"
 
--- | Has the model write the fold, until it does, on a fork of the branch that begins after what it covers. If it refuses, asking again would only have it refuse again, so the fold is what was said, cut short.
+-- | Has the model write the fold, until it does, on a fork of the branch that begins after what it covers. If it refuses, asking again would only have it refuse again, so the fold is what the due one has instead.
 write :: Text -> Model -> Ledger -> Mark -> Due -> IO Event
 write how model ledger branch due = do
     begunBefore <- Kushim.transact ledger (Kushim.lookup place)
@@ -282,7 +334,7 @@ write how model ledger branch due = do
         when (null begun) do
             Kushim.mark place due.place
             void (Kushim.extend place (began place.name branch.name at))
-            asking <- Kushim.extend place (note (due.prompt how))
+            asking <- Kushim.extend place (due.asked (due.prompt how))
             let ask keep new = void (Kushim.extend place (request at due.session.model due.session.effort due.session.toolRefs keep new))
                 context = map (.ref) due.context
                 base = min due.session.base (length context)
@@ -303,7 +355,7 @@ write how model ledger branch due = do
         lastAnswer >>= \case
             Just (session, Nothing, []) -> send model ledger place session >> answer
             Just (_, Just (Stopped Refused), _) -> do
-                hPutStrLn stderr "the model refused to write a fold, which has what was said instead"
+                hPutStrLn stderr "the model refused to write a fold"
                 foldedNow Nothing due.instead
             Just (session, ending, said)
                 | Just (Stopped _) <- ending, Just text <- NonEmpty.nonEmpty (filter (not . Text.null . Text.strip . (.event.text)) said) -> naming ledger (Text.strip (foldMap (.event.text) text)) >>= foldedNow (Just (NonEmpty.last text).ref)
@@ -326,7 +378,7 @@ write how model ledger branch due = do
         pure (folded at due.level due.covers due.from due.to said text)
 
 -- | A fold to be written, after this event of the branch, and what the model is shown before it's asked.
-data Due = Due {level :: Int, covers :: Covered, from, to :: Maybe Text, place :: Ref, session :: Session, context :: [Entry], prompt :: Text -> Text, instead :: Text}
+data Due = Due {level :: Int, covers :: Covered, from, to :: Maybe Text, place :: Ref, session :: Session, context :: [Entry], prompt :: Text -> Text, asked :: Text -> Event, instead :: Text}
 
 dueFold :: Transaction RO (Maybe Due)
 dueFold =
@@ -334,7 +386,7 @@ dueFold =
         Nothing -> pure Nothing
         Just session -> do
             memory <- remember
-            pure (merging session memory <|> (listToMaybe (fst (leavesDue memory)) >>= leafOf session))
+            pure (merging theirs session memory <|> (listToMaybe (fst (leavesDue memory)) >>= leafOf session))
 
 -- | The folds without which the past doesn't fit into its room, if it is told as though each that can be written were there.
 needed :: Model -> Transaction RO [Due]
@@ -358,7 +410,7 @@ needed model =
             pure
                 if
                     | upTo > 0 -> mapMaybe (leafOf session) (take upTo due)
-                    | sum (map size chosen) > room -> toList (merging session memory)
+                    | sum (map size chosen) > room -> toList (merging theirs session memory)
                     | otherwise -> []
   where
     named :: other -> Node name Stretch -> Node other Stretch
@@ -374,12 +426,16 @@ leavesDue memory = go [(estimate (withoutThoughts (showStretch stretch)), stretc
         Just count | (first : others, later) <- splitAt count measured -> let (leaves, over) = go later in ((first :| others) : leaves, over)
         _ -> ([], measured)
 
--- | The fold of the first six of a level in a row, if there are so many.
-merging :: Session -> Memory -> Maybe Due
-merging session memory = case find ((>= 6) . length) levels of
+-- | What an agent's folds are to it.
+theirs :: Text
+theirs = "These are memories of yours:"
+
+-- | The fold of the first six of a level in a row, if there are so many, which the model is given under these words.
+merging :: Text -> Session -> Memory -> Maybe Due
+merging these session memory = case find ((>= 6) . length) levels of
     Just (first :| later) ->
         let children = first :| take 5 later
-         in Just Due{level = first.level + 1, covers = Folds ((.ref) <$> children), from = first.from, to = (NonEmpty.last children).to, place = session.last, session, context = session.shown, prompt = foldPrompt first.from (NonEmpty.last children).to ("These are memories of yours:\n\n" <> Text.intercalate "\n\n---\n\n" (toList ((.text) <$> children)) <> "\n\n---\n\nWrite the one that will stand for them once they are old."), instead = cutShort (Haskcord.inWords . (.text) <$> toList children)}
+         in Just Due{level = first.level + 1, covers = Folds ((.ref) <$> children), from = first.from, to = (NonEmpty.last children).to, place = session.last, session, context = session.shown, prompt = foldPrompt first.from (NonEmpty.last children).to (these <> "\n\n" <> Text.intercalate "\n\n---\n\n" (toList ((.text) <$> children)) <> "\n\n---\n\nWrite the one that will stand for them once they are old."), asked = note, instead = cutShort (Haskcord.inWords . (.text) <$> toList children)}
     _ -> Nothing
   where
     -- those next to each other: where a part was told anew, some between them can be of another level
@@ -388,12 +444,12 @@ merging session memory = case find ((>= 6) . length) levels of
 leafOf :: Session -> NonEmpty (Int, [Entry]) -> Maybe Due
 leafOf session stretches = do
     events <- NonEmpty.nonEmpty (concatMap snd stretches)
-    let times = map shown (mapMaybe timeOf (toList events))
+    let times = map Moment.shown (mapMaybe timeOf (toList events))
         covered = Set.fromList (map (.ref) (toList events))
         isCovered entry = entry.ref `Set.member` covered
         -- not with a thought: a prompt that quotes one and asks for the rest reads like asking for the model's reasoning, which it refuses
         opening = foldMap quoted (find isCovered (withoutThoughts session.shown))
-    Just Due{level = 1, covers = Events{first = (NonEmpty.head events).ref, last = (NonEmpty.last events).ref, stretches = fst <$> stretches}, from = listToMaybe times, to = listToMaybe (reverse times), place = (NonEmpty.last events).ref, session, context = dropWhileEnd (not . isCovered) session.shown, prompt = foldPrompt (listToMaybe times) (listToMaybe (reverse times)) ("This conversation grows long. Write a summary of what happened in it from this message up to here, which will stand in its place:\n\n" <> opening), instead = cutShort [textOf entry | entry <- concatMap (showStretch . snd) (toList stretches), entry.event.kind `notElem` ["thought", "call", "result", "running", "part", "note"]]}
+    Just Due{level = 1, covers = Events{first = (NonEmpty.head events).ref, last = (NonEmpty.last events).ref, stretches = fst <$> stretches}, from = listToMaybe times, to = listToMaybe (reverse times), place = (NonEmpty.last events).ref, session, context = dropWhileEnd (not . isCovered) session.shown, prompt = foldPrompt (listToMaybe times) (listToMaybe (reverse times)) ("This conversation grows long. Write a summary of what happened in it from this message up to here, which will stand in its place:\n\n" <> opening), asked = note, instead = cutShort [textOf entry | entry <- concatMap (showStretch . snd) (toList stretches), entry.event.kind `notElem` ["thought", "call", "result", "running", "part", "note"]]}
 
 -- | The beginnings of the texts, some 2,000 tokens together.
 cutShort :: [Text] -> Text

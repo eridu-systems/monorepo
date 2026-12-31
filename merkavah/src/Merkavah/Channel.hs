@@ -15,6 +15,7 @@ module Merkavah.Channel (
     wakeWhen,
     mentions,
     isIn,
+    channels,
     talk,
 
     -- * For the agent's statements

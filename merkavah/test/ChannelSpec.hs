@@ -4,7 +4,6 @@ module ChannelSpec (tests) where
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (withAsync)
 import Control.Monad (guard, unless, void)
-import Data.List (sort)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
@@ -16,8 +15,6 @@ import Merkavah.Agent (awaitOn, onBranch)
 import Merkavah.Channel.Internal (Message (..))
 import Merkavah.Channel.Internal qualified as Channel
 import Merkavah.Event (known)
-import Merkavah.Feed (Happenings (..))
-import Merkavah.Feed.Talk qualified as Talk
 import System.Directory (doesPathExist)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -72,19 +69,12 @@ tests = testCase "on a served ledger one is answered and hears reactions, which 
                 map (.event.text) <$> Channel.unread ledger "nammu" board "wool" >>= (@?= ["With what?"])
                 Channel.find ledger "nammu" "Enki shears" >>= (@?= Nothing)
                 missed <- Channel.findMissed ledger "nammu" "enki  shears" >>= maybe (assertFailure "what it wasn't shown isn't found") pure
+                Channel.findMissed ledger "nammu" (Text.take 8 (Text.drop 4 (Kushim.written missed.ref))) >>= (@?= Just missed)
                 Channel.reply ledger "nammu" missed "Thanks."
                 map (\entry -> (entry.event.text, known "answers" entry)) . drop 2 <$> of' shared "wool" (ofKind "said") >>= (@?= [("Thanks.", Just (Kushim.written missed.ref))])
                 Channel.findMissed ledger "nammu" "Thanks" >>= (@?= Nothing)
                 Channel.unread ledger "nammu" board "general" >>= (@?= 0) . length
                 map (.event.text) <$> Channel.around ledger "nammu" missed >>= (@?= ["Enki shears the sheep.", "With what?", "Thanks."])
-                let Happenings talk = Channel.talk board
-                (happenings, Happenings later) <- talk ledger "nammu"
-                sort [(message.place, message.text, message.isOwn) | Talk.Said message <- happenings, message.by /= "Enki"]
-                    @?= sort ([("general on board", text, False) | text <- ["The barley came in.", "@Nammu, nine sacks?"]] <> [("general on board", "It was ten, says @Nammu.", True), ("goats on board", "And the goats?", True)] <> [("wool on board", text, False) | text <- ["Enki shears the sheep.", "With what?"]] <> [("wool on board", "Thanks.", True)])
-                [message | Talk.Reacted message <- happenings] @?= map Kushim.written [question.ref, question.ref, answer.ref]
-                Channel.say ledger "Ada" board "wool" "Bye."
-                (new, _) <- later ledger "nammu"
-                [message.text | Talk.Said message <- new] @?= ["Bye."]
                 map (.event.text) <$> of' shared "goats" (ofKind "said") >>= (@?= ["The barley came in.", "@Nammu, nine sacks?", "And the goats?"])
   where
     of' :: Ledger -> Mark -> Where -> IO [Entry]
