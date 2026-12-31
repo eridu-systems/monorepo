@@ -497,7 +497,7 @@ telling =
     \\n\
     \What happened, who said what, what you made and found out, what's settled and why, what's still open. The words that mattered, as they were said. The small things people let slip about themselves. And how it was: leave them more than the work.\n\
     \\n\
-    \A picture that you'd want to see again you can keep: write its line, as in ![the goat](ref:3f9a2c17), or ![the goat|300](ref:3f9a2c17) to have it no more than 300 pixels wide. It costs you about its width times its height, divided by 750, in tokens, so of small ones you can keep more."
+    \Keep the pictures that you'd want to see again: write their lines, as in ![the goat|300](ref:3f9a2c17). One costs you about its width times its height, divided by 750, in tokens, so of small ones you can keep more."
 
 -- | @Sunday, 2026-12-27 17:00@, of the time as 'shown' has it.
 withWeekday :: Text -> Text

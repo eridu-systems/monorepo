@@ -32,7 +32,7 @@ import Merkavah.Channel.Internal qualified as Internal
 import Merkavah.Me (Me (..), asMe)
 import Replumb.Client (Display)
 
--- | Says the text, which is Markdown, in a channel: @say me board "general" "Nine sacks."@, where @board = ledgerOf "board"@. A name after an @\@@ addresses its owner, and wakes it wherever on the ledger that is. A picture in it, or a part of one, is sent along as with @tell@.
+-- | Says the text in a channel: @say me board "general" "Nine sacks."@, where @board = ledgerOf "board"@. A name after an @\@@ addresses its owner, and wakes it wherever on the ledger that is. Files in it are sent along.
 say :: Me -> Served -> Mark -> Text -> IO ()
 say me served channel text = asMe me \ledger own -> embedded me.fileAt ledger text >>= Internal.say ledger own served channel
 

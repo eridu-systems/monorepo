@@ -23,7 +23,7 @@ agents me = asMe me \ledger own -> do
     (running, closed) <- partition (.runs) . filter ((/= own.name) . (.name)) <$> roster ledger
     pure (running <> take 10 closed)
 
--- | Says something to another agent, which wakes it, by its name on your ledger. A picture in it, @![the goat](goat.png)@ or by the name you saw it under, @![](ref:3f9a2c17)@, is sent along. After the ref, @#xywh=percent:50,0,50,50@ is a part of a picture, @#t=10,20@ of a sound or a video, and @#:~:text=nine sacks@ words of any event. @![](mark:tasks)@ is what the mark points at.
+-- | Says something to another agent, which wakes it, by its name on your ledger. Files in it are sent along, and @![](mark:tasks)@ is what the mark points at.
 tell :: Me -> Mark -> Text -> IO ()
 tell me other text = asMe me \ledger own ->
     Kushim.transact ledger (Kushim.lookup other) >>= \case
@@ -36,7 +36,7 @@ ask me question = asMe me \ledger own -> do
     at <- now
     void (Kushim.transact ledger (Kushim.extend own (asked at question)))
 
--- | Answers a message in a channel or on Discord, there: the newest that has these words in it, of those that you were shown, or else of the others. @reply me "how much barley" "Nine sacks."@. On Discord @![the goat](goat.png)@ in the text attaches the file, and @![](ref:3f9a2c17)@ a picture that you were shown under that name.
+-- | Answers a message in a channel or on Discord, there: the newest that has these words in it, of those that you were shown, or else of the others. @reply me "how much barley" "Nine sacks."@. Files in the text go along.
 reply :: Me -> Text -> Text -> IO ()
 reply me words' text =
     toMessage
@@ -45,7 +45,7 @@ reply me words' text =
         (\ledger own message -> attached me.fileAt ledger text >>= void . uncurry (Discord.reply ledger own message))
         (\ledger own message -> embedded me.fileAt ledger text >>= Channel.reply ledger own message)
 
--- | Reacts to a message in a channel or on Discord, given as 'reply' takes it: @react me "how much barley" "👍"@, or on Discord with an emoji of the server, @":blob:"@. In a channel it can be any text, with pictures as in 'tell', and is said right off the message, not at the channel's end. Whose message it is hears it, and is woken only by its name.
+-- | Reacts to a message in a channel or on Discord, given as 'reply' takes it: @react me "how much barley" "👍"@, or on Discord with an emoji of the server, @":blob:"@. In a channel it can be any text, with files too, and is said right off the message, not at the channel's end. Whose message it is hears it, and is woken only by its name.
 react :: Me -> Text -> Text -> IO ()
 react me words' emoji = toMessage me words' (\ledger own message -> Discord.react ledger own message emoji) (\ledger own message -> embedded me.fileAt ledger emoji >>= Channel.react ledger own message)
 
