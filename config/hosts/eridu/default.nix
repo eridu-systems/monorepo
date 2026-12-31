@@ -229,6 +229,13 @@ in
           root = "${./landing}";
           extraConfig = "error_page 404 /index.html;";
         };
+        # what Opus 4.5 found in the definitions of an anonymous proof
+        "= /gln" = {
+          alias =
+            pkgs.runCommand "gln.html" { nativeBuildInputs = [ pkgs.pandoc ]; }
+              "pandoc --from gfm --to html5 --metadata title='constantterm/gln, its definitions' --template ${./gln/page.html} --syntax-highlighting=none ${./gln/index.md} -o $out";
+          extraConfig = "default_type text/html;";
+        };
         "/fonts/".alias = "${theme.fonts.sansSerif.package.web}/";
       };
     };
