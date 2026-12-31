@@ -11,12 +11,12 @@ import Facetious (Address (UnixSocket), KeyPair, Listener (..), connect, dial, i
 import Replumb.Client
 import Replumb.Daemon (serveSessions)
 import Replumb.Remote (Home (..), SessionName, at, withSession)
+import Rig
 import System.Directory (removeFile)
 import System.FilePath ((</>))
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
-import Rig
 
 tests :: Rig -> TestTree
 tests rig =

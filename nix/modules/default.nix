@@ -181,9 +181,7 @@ let
               source
               static
               ;
-            flags = flagsOf (
-              if splices || plugins != [ ] then unit.database else unit.interfaceDatabase
-            ) unit;
+            flags = flagsOf (if splices || plugins != [ ] then unit.database else unit.interfaceDatabase) unit;
             inherit (pkgs.stdenv.hostPlatform) system;
             builder = "${compiler}/bin/compile-module";
             outputs = [

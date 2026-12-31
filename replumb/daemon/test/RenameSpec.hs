@@ -8,11 +8,11 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Replumb.Client
 import Replumb.Snapshot (hashOfBytes)
+import Rig
 import System.Directory (removeFile)
 import System.FilePath ((</>))
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
-import Rig
 
 -- | As a session from before modules were renamed was kept.
 asBefore :: Snapshot -> Snapshot

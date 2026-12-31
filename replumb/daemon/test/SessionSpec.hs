@@ -10,9 +10,9 @@ import Kushim.Stream qualified as Stream
 import Replumb.Client
 import Replumb.Interpreter qualified as Interpreter
 import Replumb.Remote (Home (..))
+import Rig
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
-import Rig
 
 tests :: Rig -> TestTree
 tests rig =

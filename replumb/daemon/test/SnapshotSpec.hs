@@ -7,11 +7,11 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Replumb.Client
+import Rig
 import System.Directory (createDirectory)
 import System.FilePath ((</>))
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
-import Rig
 
 tests :: Rig -> TestTree
 tests rig =
