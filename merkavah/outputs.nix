@@ -83,6 +83,7 @@ lib.recursiveUpdate project {
     stranger = pkgs.callPackage ./nix/stranger-test.nix { inherit site; };
     stranger-window = pkgs.callPackage ./nix/stranger-window-test.nix { inherit site desktop; };
     try = pkgs.callPackage ./nix/try-test.nix {
+      inherit desktop;
       inherit (self.packages.x86_64-linux) merkavah-try;
     };
     ubuntu = ubuntu {
