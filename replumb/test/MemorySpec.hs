@@ -31,6 +31,11 @@ tests =
                     pure (kind.name, after - before)
             grown <- traverse growth kinds
             HUnit.assertBool (unlines [name <> ": " <> show (bytes `div` 1024) <> " KB" | (name, bytes) <- grown]) (all ((< bound) . snd) grown)
+        , HUnit.testCase "a function that a statement bound outlives collections" $ withLoaded rc \Loaded{repl} -> do
+            let statement text = statementIn repl uninterrupted text >>= \outcome -> HUnit.assertBool (show outcome) (Either.isRight outcome)
+            statement "weigh <- (\\sack -> sack `seq` pure (\\() -> sack)) (Text.replicate 1000 \"barley\")"
+            Monad.replicateM_ 5 Mem.performMajorGC
+            statement "Text.length (weigh ())"
         , HUnit.testCase "what an interrupted statement had made is given back" do
             withLoaded rc \Loaded{repl} -> do
                 let live = Monad.replicateM_ 3 (Mem.performMajorGC >> Concurrent.threadDelay 100000) >> Stats.gcdetails_live_bytes . Stats.gc <$> Stats.getRTSStats
