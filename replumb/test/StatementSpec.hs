@@ -1,3 +1,5 @@
+{-# OPTIONS_GHC -fplugin=Replumb.Internal.Rewrite #-}
+
 -- | Tests of statements, one or a block of them.
 module StatementSpec (tests) where
 

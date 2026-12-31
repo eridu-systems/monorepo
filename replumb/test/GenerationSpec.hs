@@ -1,3 +1,5 @@
+{-# OPTIONS_GHC -fplugin=Replumb.Internal.Rewrite #-}
+
 -- | Tests of building and loading generations, and of which modules Safe Haskell may import.
 module GenerationSpec (tests) where
 

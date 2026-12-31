@@ -1,3 +1,5 @@
+{-# OPTIONS_GHC -fplugin=Replumb.Internal.Rewrite #-}
+
 -- | Tests of the questions that a REPL answers about names.
 module DocumentationSpec (tests) where
 

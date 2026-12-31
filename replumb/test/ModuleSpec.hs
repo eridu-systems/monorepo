@@ -1,3 +1,5 @@
+{-# OPTIONS_GHC -fplugin=Replumb.Internal.Rewrite #-}
+
 -- | Tests of definitions, and of files that are loaded.
 module ModuleSpec (tests) where
 

@@ -147,7 +147,6 @@ let
       sources,
       others ? { },
       embedded ? { },
-      plugins ? [ ],
     }:
     let
       modules = others // lib.mapAttrs compile sources;
@@ -155,11 +154,16 @@ let
         name:
         { text, source }:
         let
-          imports = lib.unique (
-            lib.concatMap (part: lib.optional (lib.isList part && modules ? ${lib.last part}) (lib.last part)) (
-              builtins.split "\nimport +(safe +)?(qualified +)?([A-Z][A-Za-z0-9_.]*)" text
-            )
-          );
+          # Those of these modules that the pattern ends with.
+          named =
+            pattern:
+            lib.unique (
+              lib.concatMap (part: lib.optional (lib.isList part && modules ? ${lib.last part}) (lib.last part)) (
+                builtins.split pattern text
+              )
+            );
+          imports = named "\nimport +(safe +)?(qualified +)?([A-Z][A-Za-z0-9_.]*)";
+          plugins = named "-fplugin=([A-Z][A-Za-z0-9_.]*)";
           has = pattern: lib.length (builtins.split pattern text) > 1;
           splices =
             has "\\[[a-zA-Z.]+\\|"
@@ -177,9 +181,9 @@ let
               source
               static
               ;
-            flags =
-              flagsOf (if splices || plugins != [ ] then unit.database else unit.interfaceDatabase) unit
-              ++ map (plugin: "-fplugin=${plugin}") plugins;
+            flags = flagsOf (
+              if splices || plugins != [ ] then unit.database else unit.interfaceDatabase
+            ) unit;
             inherit (pkgs.stdenv.hostPlatform) system;
             builder = "${compiler}/bin/compile-module";
             outputs = [
@@ -226,7 +230,6 @@ let
     {
       sources,
       depends ? [ ],
-      plugins ? [ ],
     }:
     let
       needed = lib.unique (base.depends ++ depends);
@@ -247,7 +250,7 @@ let
       modules =
         base.modules
         // modulesOf unit {
-          inherit sources plugins;
+          inherit sources;
           others = base.modules;
         };
     };
@@ -293,7 +296,6 @@ let
     library: root:
     {
       depends ? [ ],
-      plugins ? [ ],
       options ? [ ],
       # other directories with modules that they import
       beside ? [ ],
@@ -314,7 +316,7 @@ let
       ours = sourcesIn (root + "/test");
       extended = extend library {
         sources = removeAttrs (lib.mergeAttrsList (map sourcesIn beside)) [ "Main" ] // ours;
-        inherit depends plugins;
+        inherit depends;
       };
       read = lib.fileset.toSource {
         inherit root;

@@ -42,7 +42,6 @@ pkgs: {
       "tasty-hunit"
       "temporary"
     ];
-    plugins = [ "Replumb.Internal.Rewrite" ];
     options = [
       "-with-rtsopts=-M3g -T -N4"
       "-fkeep-cafs"
