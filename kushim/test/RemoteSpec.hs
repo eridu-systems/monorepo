@@ -9,6 +9,7 @@ import Control.Monad (forever, void, when)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Maybe (isNothing)
 import Data.Text qualified as Text
+import Data.Time (NominalDiffTime)
 import Database.SQLite.Simple qualified as SQLite
 import Facetious (ConnectionFailure (..))
 import Facetious qualified
@@ -117,16 +118,16 @@ tests =
                     inTime (transact ledger (Kushim.extend "main" (note "main")))
                     wait waiter
                 transact ledger (Kushim.query mempty) >>= (@?= ["other", "main", "waiter"]) . texts
-        , testCase "one that waits goes on while the service is alive, and over a new connection once it has vanished" $ withTestLedger \ledger -> vanishing ledger \vanish service ->
-            withRemoteLedgerWithin 1 (snd <$> service.writer) \remote ->
+        , testCase "one that waits goes on while the service is alive, and over a new connection once it has vanished" $ withTestLedger \ledger -> vanishing 0.3 ledger \vanish service ->
+            withRemoteLedgerWithin 0.3 (snd <$> service.writer) \remote ->
                 withAsync (transact remote (Kushim.lookup "main" >>= maybe Kushim.retry pure)) \waiter -> do
-                    threadDelay 5_000_000
+                    threadDelay 1_500_000
                     isNothing <$> poll waiter >>= (@?= True)
                     vanish
-                    threadDelay 5_000_000
+                    threadDelay 1_500_000
                     ref <- transact ledger (Kushim.extend "main" (note "main"))
                     inTime (wait waiter >>= (@?= ref))
-        , testCase "an idle connection whose service has vanished is replaced by a new one" $ withTestLedger \ledger -> vanishing ledger \vanish service ->
+        , testCase "an idle connection whose service has vanished is replaced by a new one" $ withTestLedger \ledger -> vanishing 1 ledger \vanish service ->
             withRemoteLedgerWithin 1 (snd <$> service.writer) \remote -> do
                 void (transact remote (Kushim.extend "main" (note "one")))
                 vanish
@@ -143,12 +144,12 @@ tests =
         connection <$ modifyIORef' sockets (socket :)
     cutAll sockets = readIORef sockets >>= mapM_ (`Socket.shutdown` Socket.ShutdownBoth)
 
--- | Serves the ledger with a lease of a second. The action has one connection's service stop without closing it.
-vanishing :: Ledger -> (IO () -> Service -> IO a) -> IO a
-vanishing ledger use = do
+-- | Serves the ledger with this lease. The action has one connection's service stop without closing it.
+vanishing :: NominalDiffTime -> Ledger -> (IO () -> Service -> IO a) -> IO a
+vanishing lease ledger use = do
     vanished <- newEmptyMVar
     servingBy
-        (\access connection -> race_ (serveLedgerWithin 1 access ledger connection) (takeMVar vanished) >> forever (threadDelay 1_000_000))
+        (\access connection -> race_ (serveLedgerWithin lease access ledger connection) (takeMVar vanished) >> forever (threadDelay 1_000_000))
         (use (putMVar vanished ()))
 
 -- | A text of the client's whose making does this, in the middle of the transaction that sends it.
