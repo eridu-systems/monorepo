@@ -53,7 +53,7 @@ as /dialogue/run 'cd work; merkavah' '> ' 'look: view "barley.pdf"' 'Nine sacks 
 
 echo "== an agent that dies says so, and is there again once somebody speaks"
 as /dialogue/run merkavah '> ' 'look: [sh|pkill -KILL -x agents|]' 'killed by signal 9' 'Are you there?' 'I heard this' 'Still there?' '- Still there?' | tee /seen
-saw 'Merkavah: I heard this'
+saw 'Merkavah: I saw this'
 nothingRuns
 
 echo "== where a Haskell project is, with what stack and cabal say of its packages, it compiles and runs with its own"

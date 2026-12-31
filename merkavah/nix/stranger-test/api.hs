@@ -1,4 +1,4 @@
--- | An API that speaks OpenAI's protocol, with a model that repeats what it was told, and runs what it is told to look at: "look: STATEMENT". When it is told something slowly, it takes three seconds.
+-- | An API that speaks OpenAI's protocol, with a model that repeats all that it was told since it last spoke, and runs what it is told to look at: "look: STATEMENT". When it is told something slowly, it takes three seconds.
 module Main (main) where
 
 import Control.Concurrent (threadDelay)
@@ -38,9 +38,12 @@ main = runSettings (setHost "127.0.0.1" (setPort 8518 defaultSettings)) \request
         then respond (responseLBS status401 [] "{\"error\": {\"message\": \"No such key.\"}}")
         else do
             messages <- either fail pure (parseEither (Aeson.withObject "request" (.: "messages")) =<< Aeson.eitherDecode body)
-            let answer = answerTo (last messages)
-            when (isSlow answer) (threadDelay 3_000_000)
-            respond (responseLBS status200 [] (toLazyByteString (foldMap event (choices (length messages) answer) <> "data: [DONE]\n\n")))
+            let answers = map answerTo (unanswered messages)
+            when (any isSlow answers) (threadDelay 3_000_000)
+            respond (responseLBS status200 [] (toLazyByteString (foldMap event (choices (length messages) answers) <> "data: [DONE]\n\n")))
+
+unanswered :: [Message] -> [Message]
+unanswered = filter ((`elem` ["user", "tool"]) . (.role)) . reverse . takeWhile ((/= "assistant") . (.role)) . reverse
 
 answerTo :: Message -> Answer
 answerTo message
@@ -53,15 +56,16 @@ isSlow = \case
     Say text -> "slowly" `Text.isInfixOf` Text.toLower text
     Look _ -> False
 
-choices :: Int -> Answer -> [Value]
-choices number = \case
-    Say text -> [object ["delta" .= object ["content" .= text]], end "stop"]
-    Look code ->
-        [ object ["delta" .= object ["tool_calls" .= [object ["index" .= (0 :: Int), "id" .= ("call-" <> Text.show number), "type" .= ("function" :: Text), "function" .= object ["name" .= ("haskell" :: Text), "arguments" .= json (object ["code" .= code])]]]]]
-        , end "tool_calls"
-        ]
+choices :: Int -> [Answer] -> [Value]
+choices number answers =
+    [object ["delta" .= object ["content" .= Text.intercalate "\n\n" said]] | not (null said)]
+        <> [ object ["delta" .= object ["tool_calls" .= [object ["index" .= index, "id" .= ("call-" <> Text.show number <> "-" <> Text.show index), "type" .= ("function" :: Text), "function" .= object ["name" .= ("haskell" :: Text), "arguments" .= json (object ["code" .= code])]]]]]
+           | (index, code) <- zip [0 :: Int ..] looks
+           ]
+        <> [object ["delta" .= object [], "finish_reason" .= (if null looks then "stop" else "tool_calls" :: Text)]]
   where
-    end reason = object ["delta" .= object [], "finish_reason" .= (reason :: Text)]
+    said = [text | Say text <- answers]
+    looks = [code | Look code <- answers]
     json = decodeUtf8Lenient . ByteString.Lazy.toStrict . Aeson.encode
 
 event :: Value -> Builder
