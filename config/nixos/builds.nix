@@ -88,7 +88,7 @@ in
       nix.settings.build-poll-interval = 1;
       nix.settings.builders-use-substitutes = true;
 
-      # what the hooks of all the machines ask before each build: the memory in KiB that builds may still use, cores, load
+      # what the hooks of all the machines ask before each build: the memory in KiB that builds may still use, cores, threads that run now
       systemd.sockets.machine-report = {
         wantedBy = [ "sockets.target" ];
         listenStreams = [ "${mesh.address}:${toString reportPort}" ];
@@ -104,8 +104,8 @@ in
           StandardInput = "socket";
         };
         script = ''
-          read -r load _ < /proc/loadavg
-          echo "$(${lib.getExe config.eridu.buildBudget.freeMemory}) $(nproc) $load"
+          read -r _ _ _ threads _ < /proc/loadavg
+          echo "$(${lib.getExe config.eridu.buildBudget.freeMemory}) $(nproc) ''${threads%/*}"
         '';
       };
       networking.firewall.interfaces.wg0.allowedTCPPorts = [ reportPort ];

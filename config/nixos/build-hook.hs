@@ -74,7 +74,7 @@ data Hook = Hook
 -- | A place in the queue of the heavy builds (build-turn.hs), for any that takes no more than so many MiB.
 data Turn = Turn {size :: Int, process :: ProcessHandle, come :: Async ExitCode}
 
--- | The memory in KiB that builds may still use, the cores, and the load.
+-- | The memory in KiB that builds may still use, the cores, and the threads that run now.
 data Report = Report {available, cores, load :: Double}
 
 data Request = Request {slotHere :: Bool, system :: Text, derivation :: ByteString, features :: [Text]}
@@ -271,7 +271,7 @@ isBusy hook = do
     unless (now - since <= 2) (report hook.config.reportPort hook.config.here >>= \said -> writeIORef hook.reported (now, said))
     maybe False (\said -> said.load > busy * said.cores || said.available < fromIntegral hook.config.heavyBuild * 1024) . snd <$> readIORef hook.reported
   where
-    -- the load for each thread
+    -- the threads that run for each core
     busy = 1.5
 
 -- | nix-daemon runs each client's builds in a process of its own, the parent of this one, whose argument is the client's pid.
