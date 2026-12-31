@@ -77,9 +77,13 @@ import Replumb.Internal.REPL.Docs qualified as Docs
 import System.Directory qualified as Directory
 import System.IO.Unsafe qualified as Unsafe
 
--- | Has the garbage collector take what objects evaluate to once nothing uses it. It has to come before GHC starts the linker, which keeps all of it for as long as the process lives.
+-- | Has the garbage collector take what objects evaluate to once nothing uses it. It has to come before GHC starts the linker, which keeps all of it for as long as the process lives. The linker is the process's, and has no lock while it starts.
 initialise :: IO ()
-initialise = ObjLink.initObjLinker ObjLink.DontRetainCAFs
+initialise = Exception.evaluate initialised
+
+initialised :: ()
+initialised = Unsafe.unsafePerformIO (ObjLink.initObjLinker ObjLink.DontRetainCAFs)
+{-# NOINLINE initialised #-}
 
 -- | Compiles the declarations and puts them into the scope, and gives the names that they define.
 declarations :: [GHC.LHsDecl GHC.GhcPs] -> GHC.Ghc [GHC.Name]
