@@ -54,7 +54,8 @@ import GHC.Driver.Monad qualified as GHC (modifySession)
 import GHC.Exts qualified as Exts
 import GHC.Generics qualified as Generics
 import GHC.Iface.Env qualified as GHC (lookupNameCache)
-import GHC.Linker.Loader qualified as GHC (extendLoadedEnv)
+import GHC.Linker.Loader qualified as GHC (deleteFromLoadedEnv, extendLoadedEnv, getLoaderState)
+import GHC.Linker.Types qualified as GHC (LinkerEnv (..), LoaderState (..))
 import GHC.Parser.Lexer qualified as GHC (ParseResult (PFailed, POk), ParserOpts, Token (ITvarid), lexTokenStream)
 import GHC.Parser.PostProcess qualified as GHC (cvTopDecls)
 import GHC.Runtime.Context qualified as GHC (InteractiveContext (..), extendInteractiveContextWithIds)
@@ -65,6 +66,7 @@ import GHC.Tc.Module qualified as GHC (tcRnExpr)
 import GHC.Tc.Utils.TcType qualified as GHC (isUnitTy, tcSplitSigmaTy)
 import GHC.Types.Id qualified as GHC (setIdName)
 import GHC.Types.Name qualified as GHC (getOccString, nameOccName)
+import GHC.Types.Name.Env qualified as GHC (emptyNameEnv, nonDetNameEnvElts)
 import GHC.Types.Name.Occurrence qualified as GHC (mkVarOcc, occNameString)
 import GHC.Types.Name.Reader qualified as GHC (GlobalRdrEltX (..), ImpDeclSpec (..), ImportSpec (..), LookupGRE (..), WhichGREs (..), globalRdrEnvElts, greName, lookupGRE, mkRdrUnqual, rdrNameOcc)
 import GHC.Types.SourceError qualified as GHC (SourceError, mkSrcErr)
@@ -296,13 +298,17 @@ runParsed locked host@Host{interruptible} parsed = do
 -- | Frees what a statement that failed had made: its @it@, if it has one, is its exception from then on.
 failing :: Exception.SomeException -> [GHC.Name] -> GHC.Ghc ()
 failing exception names = do
-    Native.forgetExpressions
     session <- GHC.getSession
     let interpreter = GHC.hscInterp session
+        closures = maybe GHC.emptyNameEnv (GHC.closure_env . GHC.linker_env) <$> GHC.getLoaderState interpreter
     MonadIO.liftIO do
         failure <- GHC.mkRemoteRef (Unsafe.unsafeCoerce (Exception.throw exception :: Exts.Any)) >>= GHC.mkFinalizedHValue interpreter
         GHC.extendLoadedEnv interpreter [(name, failure) | name <- names, nameText name == "it"]
-        -- unevaluated, it would hold on to the code
+        -- the linker keeps each expression's code by such a name
+        expressions <- filter ((== "BCO_toplevel") . nameText) . map fst . GHC.nonDetNameEnvElts <$> closures
+        GHC.deleteFromLoadedEnv interpreter expressions
+        -- unevaluated, these would hold on to the code
+        _ <- closures >>= Exception.evaluate
         () <$ Exception.evaluate (GHC.ic_fix_env (GHC.hsc_IC session))
 
 data Step = Step {names :: [GHC.Name], bounds :: [Bound], scope :: Part.Shown, part :: Part.Part, hides :: [Hidden]}
@@ -401,7 +407,6 @@ data Compiled = Compiled {ids :: [GHC.Id], value :: GHC.ForeignHValue, interpret
 
 compiled :: Host -> GHC.GhciLStmt GHC.GhcPs -> GHC.Ghc (Maybe Compiled)
 compiled host parsed = do
-    Native.forgetExpressions
     hscEnv <- GHC.getSession
     let interactive = GHC.hsc_IC hscEnv
         dynFlags = GHC.ic_dflags interactive `GHC.wopt_unset` GHC.Opt_WarnUnusedLocalBinds

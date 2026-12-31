@@ -22,7 +22,6 @@ module Replumb.REPL.Part (
 
 import Control.Applicative ((<|>))
 import Control.Concurrent.MVar qualified as MVar
-import Control.Exception qualified as Exception
 import Control.Monad qualified as Monad
 import Control.Monad.Catch qualified as Catch
 import Control.Monad.IO.Class qualified as MonadIO
@@ -87,15 +86,14 @@ data Part = Part
     , fixities :: [(GHC.Name, GHC.FixItem)]
     , defaults :: Maybe GHC.DefaultEnv
     -- ^ Of an item that made nothing else, as a @default@ declaration doesn't.
-    , types :: Shown
     }
 
 -- | What both items made.
 instance Semigroup Part where
-    earlier <> later = Part{origins = earlier.origins <> later.origins, things = later.things <> earlier.things, classes = later.classes <> earlier.classes, families = later.families <> earlier.families, fixities = earlier.fixities <> later.fixities, defaults = later.defaults <|> earlier.defaults, types = Map.unionWith Set.union earlier.types later.types}
+    earlier <> later = Part{origins = earlier.origins <> later.origins, things = later.things <> earlier.things, classes = later.classes <> earlier.classes, families = later.families <> earlier.families, fixities = earlier.fixities <> later.fixities, defaults = later.defaults <|> earlier.defaults}
 
 instance Monoid Part where
-    mempty = Part{origins = Set.empty, things = [], classes = [], families = [], fixities = [], defaults = Nothing, types = Map.empty}
+    mempty = Part{origins = Set.empty, things = [], classes = [], families = [], fixities = [], defaults = Nothing}
 
 originOf :: GHC.Name -> Maybe Origin
 originOf name = do
@@ -104,7 +102,7 @@ originOf name = do
 
 -- | What the item that was compiled as the module of this number made of the scope, given the scope after it.
 made :: Int -> GHC.InteractiveContext -> Part
-made number context = Part{origins, things, classes, families, fixities, defaults = if null things && null classes && null families then Just (GHC.ic_default context) else Nothing, types}
+made number context = Part{origins, things, classes, families, fixities, defaults = if null things && null classes && null families then Just (GHC.ic_default context) else Nothing}
   where
     origins = Set.singleton (Origin number)
     isOurs :: (GHC.NamedThing thing) => thing -> Bool
@@ -112,7 +110,6 @@ made number context = Part{origins, things, classes, families, fixities, default
     things = filter isOurs (GHC.ic_tythings context)
     classes = filter isOurs (GHC.instEnvElts (fst (GHC.ic_instances context)))
     families = filter isOurs (snd (GHC.ic_instances context))
-    types = Map.unionsWith Set.union [named (GHC.orphNamesOfType (GHC.idType identifier)) | GHC.AnId identifier <- things]
     fixities = [(name, fixity) | element <- elementsOf things, let name = GHC.greName element, Just fixity <- [GHC.lookupNameEnv (GHC.ic_fix_env context) name]]
 
 elementsOf :: [GHC.TyThing] -> [GHC.GlobalRdrElt]
@@ -149,7 +146,7 @@ named = byOrigin . GHC.nameSetElemsStable
 
 -- | The types and classes that earlier input made, in the types of its values.
 typesIn :: Part -> Shown
-typesIn = (.types)
+typesIn part = Map.unionsWith Set.union [named (GHC.orphNamesOfType (GHC.idType identifier)) | GHC.AnId identifier <- part.things]
 
 -- | For each value, the constructors and fields of all that its type is made of: a value's bytes don't say them, and mean something else once they have changed.
 shapes :: Part -> Map.Map Text Text
@@ -204,24 +201,11 @@ include wanted part = do
                 }
     GHC.getContext >>= Imports.setImports
 
--- | Drops what items of these origins made from the scope and the interpreter, and their documentation: what is compiled from now on can't use it, in any scope.
+-- | Drops the values of these origins from the interpreter, and their documentation, for a scope that is done with: what is compiled from now on can't use them, in any scope.
 forget :: Set.Set Origin -> GHC.Ghc ()
 forget gone = do
-    env <- GHC.getSession
-    let context = GHC.hsc_IC env
-        (classes, families) = GHC.ic_instances context
-        stays :: (GHC.NamedThing thing) => thing -> Bool
-        stays = maybe True (`Set.notMember` gone) . originOf . GHC.getName
-        things = filter stays (GHC.ic_tythings context)
-        instances = GHC.filterInstEnv stays classes
-        familyInstances = filter stays families
-    MonadIO.liftIO do
-        -- Unevaluated, these would hold on to what they are without.
-        _ <- Exception.evaluate (length things)
-        _ <- Exception.evaluate instances
-        _ <- Exception.evaluate (length familyInstances)
-        MVar.modifyMVar_ (GHC.loader_state (GHC.interpLoader (GHC.hscInterp env))) (traverse \state -> (\linked -> state{GHC.linker_env = linked}) <$> Exception.evaluate (GHC.filterLinkerEnv stays (GHC.linker_env state)))
-    GHC.setSession env{GHC.hsc_IC = context{GHC.ic_tythings = things, GHC.ic_instances = (instances, familyInstances)}}
+    interpreter <- GHC.hscInterp <$> GHC.getSession
+    MonadIO.liftIO (MVar.modifyMVar_ (GHC.loader_state (GHC.interpLoader interpreter)) (pure . fmap \state -> state{GHC.linker_env = GHC.filterLinkerEnv (maybe True (`Set.notMember` gone) . originOf) (GHC.linker_env state)}))
     Docs.forget [GHC.mkInteractiveModule (show number) | Origin number <- Set.toList gone]
 
 -- | What input is compiled with: the imports, as code writes them, and the flags of the language extensions that aren't as they were when the REPL started.

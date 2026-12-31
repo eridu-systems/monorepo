@@ -9,7 +9,6 @@ module Replumb.Internal.REPL.Native (
     initialise,
     declarations,
     statement,
-    forgetExpressions,
     hasLoop,
 ) where
 
@@ -36,7 +35,7 @@ import GHC.Core.SimpleOpt qualified as GHC (simpleOptExpr)
 import GHC.Core.TyCon qualified as GHC (isImplicitTyCon)
 import GHC.Core.Type qualified as GHC (definitelyUnliftedType)
 import GHC.Core.Utils qualified as Core (exprType)
-import GHC.Data.FastString qualified as GHC (FastString, fsLit, unpackFS)
+import GHC.Data.FastString qualified as GHC (FastString, unpackFS)
 import GHC.Driver.Config qualified as GHC (initSimpleOpts)
 import GHC.Driver.DynFlags qualified as GHC (gopt_unset)
 import GHC.Driver.Env qualified as GHC (hscActiveUnitId, hscInterp, runInteractiveHsc)
@@ -49,7 +48,7 @@ import GHC.Driver.Pipeline.Monad qualified as GHC (PipelineOutput (..))
 import GHC.Driver.Session qualified as GHC (updOptLevel)
 import GHC.HsToCore qualified as GHC (deSugarExpr)
 import GHC.Iface.Env qualified as GHC (lookupNameCache)
-import GHC.Linker.Loader qualified as GHC (deleteFromLoadedEnv, extendLoadedEnv, getLoaderState, initLoaderState, loadDecls, loadPackages)
+import GHC.Linker.Loader qualified as GHC (extendLoadedEnv, getLoaderState, initLoaderState, loadDecls, loadPackages)
 import GHC.Linker.Types qualified as GHC (LinkerEnv (..), LoaderState (..))
 import GHC.Runtime.Context qualified as GHC (InteractiveContext (..), extendInteractiveContext)
 import GHC.Runtime.Interpreter qualified as GHC (loadObj, lookupClosure, mkFinalizedHValue, resolveObjs, unloadObj, wormhole)
@@ -60,8 +59,8 @@ import GHC.Types.Fixity.Env qualified as GHC (FixityEnv)
 import GHC.Types.Id qualified as GHC (isDFunId, isId, mkExportedVanillaId, setIdInfo)
 import GHC.Types.Id.Info qualified as GHC (vanillaIdInfo)
 import GHC.Types.Name qualified as GHC (getOccString, mkExternalName, nameModule_maybe, nameOccName)
-import GHC.Types.Name.Env qualified as GHC (emptyNameEnv, lookupNameEnv, nonDetNameEnvElts)
-import GHC.Types.Name.Occurrence qualified as GHC (isDerivedOccName, mkVarOcc, occNameFS)
+import GHC.Types.Name.Env qualified as GHC (emptyNameEnv, lookupNameEnv)
+import GHC.Types.Name.Occurrence qualified as GHC (isDerivedOccName, mkVarOcc)
 import GHC.Types.Name.Reader qualified as GHC (RdrName (..))
 import GHC.Types.Name.Set qualified as GHC (NameSet, elemNameSet, emptyNameSet, extendNameSetList, mkNameSet)
 import GHC.Types.TyThing qualified as GHC (tyThingId)
@@ -133,26 +132,15 @@ statement session parsed = GHC.runInteractiveHsc session{GHC.hsc_IC = (GHC.hsc_I
             name = GHC.mkExternalName unique module_ (GHC.mkVarOcc "statement") GHC.noSrcSpan
             compiled = do
                 (guts, _) <- GHC.hscSimplify environment [] empty{GHC.mg_module = module_, GHC.mg_binds = [GHC.NonRec (GHC.mkExportedVanillaId name (Core.exprType core)) body]} >>= GHC.hscTidy environment
-                -- It stays loaded: the collector would free code that a function among the statement's values still has.
                 linked <- loadObject environment guts
+                -- No later input refers to it by symbol: the collector frees its code once nothing uses it.
+                linked.unload
                 maybe (unlinkable "the statement is missing") pure (lookup name linked.closures)
             interpreted = (\(value, _, _) -> value) <$> GHC.hscCompileCoreExpr environment{GHC.hsc_dflags = flags} GHC.noSrcSpan core
         value <- Exception.trySynchronous compiled >>= Either.either (const interpreted) pure
         pure (Just (identifiers, value, fixities))
   where
     flags = GHC.ic_dflags (GHC.hsc_IC session)
-
--- | Takes the code of expressions, which GHC compiles under a name that no input can use, out of the interpreter: evaluated, it holds on to its value.
-forgetExpressions :: GHC.Ghc ()
-forgetExpressions = do
-    interpreter <- GHC.hscInterp <$> GHC.getSession
-    let closures = maybe GHC.emptyNameEnv (GHC.closure_env . GHC.linker_env) <$> GHC.getLoaderState interpreter
-    MonadIO.liftIO do
-        expressions <- filter ((== GHC.fsLit "BCO_toplevel") . GHC.occNameFS . GHC.nameOccName) . map fst . GHC.nonDetNameEnvElts <$> closures
-        Monad.unless (null expressions) do
-            GHC.deleteFromLoadedEnv interpreter expressions
-            -- Unevaluated, the table would hold on to them.
-            closures >>= Monad.void . Exception.evaluate
 
 -- | Whether the code has a function or a list of its own that a loop may run over. Other code gains nothing from being optimised, and runs sooner if it isn't.
 hasLoop :: (Data.Data code) => code -> Bool
@@ -216,8 +204,8 @@ stand environment empty identifiers = do
         GHC.Orig module_ occurrence -> GHC.lookupNameCache (GHC.hsc_NC environment) module_ occurrence >>= GHC.hscTcRcLookupName environment >>= maybe (unlinkable "the bridge is missing") (pure . GHC.tyThingId)
         _ -> unlinkable "the bridge is missing"
 
--- | An object in the process.
-data Linked = Linked {closures :: [(GHC.Name, GHC.ForeignHValue)], names :: [GHC.Name]}
+-- | An object in the process, with what takes its symbols away.
+data Linked = Linked {closures :: [(GHC.Name, GHC.ForeignHValue)], names :: [GHC.Name], unload :: IO ()}
 
 -- | Has later input find what the object defines. A name left unevaluated would hold on to the code it is of.
 keep :: GHC.Interp -> Linked -> IO ()
@@ -241,7 +229,7 @@ linkObject environment guts = do
         resolved <- GHC.resolveObjs interpreter
         Monad.unless (GHC.succeeded resolved) (GHC.unloadObj interpreter object >> unlinkable "a symbol is missing")
     closures <- traverse (\identifier -> closureOf interpreter identifier >>= maybe (unlinkable "a symbol is missing") (pure . (GHC.getName identifier,))) [identifier | identifier <- GHC.bindersOfBinds (GHC.cg_binds guts), GHC.isExternalName (GHC.getName identifier), not (hasBytes identifier)]
-    pure Linked{closures, names = map GHC.getName (GHC.bindersOfBinds (GHC.cg_binds guts) <> map GHC.dataConWorkId (concatMap GHC.tyConDataCons (GHC.cg_tycons guts)))}
+    pure Linked{closures, names = map GHC.getName (GHC.bindersOfBinds (GHC.cg_binds guts) <> map GHC.dataConWorkId (concatMap GHC.tyConDataCons (GHC.cg_tycons guts))), unload = GHC.unloadObj interpreter object}
   where
     interpreter = GHC.hscInterp environment
 

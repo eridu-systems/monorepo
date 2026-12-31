@@ -25,7 +25,6 @@ _: {
     options = [
       "-threaded"
       "-rtsopts"
-      "-with-rtsopts=-A16m -F1.2 -I0 -xn --disable-delayed-os-memory-return"
     ];
   };
   tests = {
