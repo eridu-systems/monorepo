@@ -26,7 +26,9 @@ in
     # the newest version in a frame, with a choice of the others
     locations."~ \"^/${page}$\"" = {
       alias = "${./page.html}";
-      extraConfig = "default_type text/html;" + headers "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+      extraConfig =
+        "default_type text/html;"
+        + headers "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'";
     };
     locations."~ \"^/${page}/versions[.]json$\"".extraConfig = headers "default-src 'none'";
     # an origin of its own, which can read nothing of any site's
@@ -57,5 +59,7 @@ in
   # nginx starts before the tunnel is there
   boot.kernel.sysctl."net.ipv4.ip_nonlocal_bind" = 1;
   systemd.services.nginx.serviceConfig.ReadWritePaths = [ root ];
-  systemd.tmpfiles.rules = [ "d ${root} 0750 ${config.services.nginx.user} ${config.services.nginx.group} -" ];
+  systemd.tmpfiles.rules = [
+    "d ${root} 0750 ${config.services.nginx.user} ${config.services.nginx.group} -"
+  ];
 }
