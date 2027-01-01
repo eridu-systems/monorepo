@@ -117,6 +117,7 @@ import Replumb.Message qualified as Message
 import Replumb.REPL.Failure qualified as REPLFailure
 import Replumb.REPL.Part qualified as Part
 import Replumb.REPL.Statement qualified as Statement
+import Replumb.Wire (Display)
 import System.Directory qualified as Directory
 import System.FilePath qualified as FilePath
 import System.IO.Unsafe qualified as Unsafe
@@ -503,11 +504,12 @@ setLoaderState interp loader = MVar.modifyMVar_ (GHC.loader_state (GHC.interpLoa
 
 -- | Runs a statement, which the host's runner given the REPL's queries runs if it is in the host's monad, and interrupts it once the transaction ends; each item of it that ran is given to the action, in order, as soon as what it bound is in scope, those before an item that failed too, with what it made ('Statement.Ran'). The statement's output, if it goes to a sink, has a line for each name that hides an import's from then on. The session is held to compile the statement and to add what it bound, not while it runs. A statement that is running when a generation is loaded fails when it ends, and what it bound is not added: the scope is not the one it was compiled in.
 execStatement :: REPL host -> (Introspection -> Bridge.Runner host) -> (Statement.Ran -> IO ()) -> STM.STM () -> Code -> IO (Either REPLFailure.REPLFailure Statement.ExecResult)
-execStatement repl hostRunner ran interruption submitted =
-    execWithin submitted.text repl hostRunner ran interruption submitted
+execStatement repl hostRunner ran interruption submitted = do
+    output <- (>>= (.output)) <$> Session.current
+    execWithin ((.value) <$> output) submitted.text repl hostRunner ran interruption submitted
 
-execWithin :: Text.Text -> REPL host -> (Introspection -> Bridge.Runner host) -> (Statement.Ran -> IO ()) -> STM.STM () -> Code -> IO (Either REPLFailure.REPLFailure Statement.ExecResult)
-execWithin input repl hostRunner ran interruption submitted = do
+execWithin :: Maybe (Display -> IO ()) -> Text.Text -> REPL host -> (Introspection -> Bridge.Runner host) -> (Statement.Ran -> IO ()) -> STM.STM () -> Code -> IO (Either REPLFailure.REPLFailure Statement.ExecResult)
+execWithin early input repl hostRunner ran interruption submitted = do
     repl.prepare submitted
     output <- (>>= (.output)) <$> Session.current
     settingMade <- IORef.newIORef False
@@ -515,13 +517,13 @@ execWithin input repl hostRunner ran interruption submitted = do
     let
         -- The interruption reaches what the statement runs by way of the statement.
         runWithin text = do
-            outcome <- execWithin input repl hostRunner ran STM.retry (Code.plain text)
+            outcome <- execWithin Nothing input repl hostRunner ran STM.retry (Code.plain text)
             outcome <$ Foldable.for_ outcome \result -> IORef.modifyIORef' boundWithin (<> result.bound)
         asked = (markingSettings settingMade (introspection repl)){asking = Just Asking{input, run = runWithin}}
         Bridge.Runner run = hostRunner asked
         code = submitted{Code.text = Text.pack (Lexer.tidy (Text.unpack submitted.text))}
         context = Session.snapshot repl.session (Just (Bridge.erase (Bridge.Runner (Exception.reportPlainly . run)))) (Just (Unsafe.unsafeCoerce asked)) output
-        host = Statement.Host{monad = repl.configuration.hostMonad, context, interruptible = interruptedBy interruption, settingMade, loadSource = \name source -> loadSource repl name source >>= either Exception.throwIO pure}
+        host = Statement.Host{monad = repl.configuration.hostMonad, context, interruptible = interruptedBy interruption, early, settingMade, loadSource = \name source -> loadSource repl name source >>= either Exception.throwIO pure}
     started <- IORef.readIORef repl.scopes
     let sameScope :: GHC.Ghc a -> IO a
         sameScope ghc = heldBy repl do
@@ -572,7 +574,7 @@ handingOver repl derived handed taking binding ran = runOnREPLThread repl do
     session <- GHC.reifyGhc pure
     MonadIO.liftIO (Bridge.handOver handed)
     settingMade <- MonadIO.liftIO (IORef.newIORef False)
-    let host = Statement.Host{monad = repl.configuration.hostMonad, context = Session.snapshot repl.session (Just (Bridge.erase (Bridge.Runner id))) Nothing Nothing, interruptible = id, settingMade, loadSource = \_ _ -> pure ()}
+    let host = Statement.Host{monad = repl.configuration.hostMonad, context = Session.snapshot repl.session (Just (Bridge.erase (Bridge.Runner id))) Nothing Nothing, interruptible = id, early = Nothing, settingMade, loadSource = \_ _ -> pure ()}
     withBindingTypes code do
         types <- if Map.null derived then pure [] else GHC.typeKind False (Text.unpack binding.typeName) >>= Deriving.lacking . fst
         Deriving.derived (filter wasDerived types) (MonadIO.liftIO (Monad.void (Statement.execute (`GHC.reflectGhc` session) host ran code.text)))

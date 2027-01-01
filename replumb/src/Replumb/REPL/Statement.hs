@@ -94,10 +94,10 @@ import Replumb.REPL.Part qualified as Part
 import System.IO qualified as IO
 import Unsafe.Coerce qualified as Unsafe
 
--- | The monad the host's statements run in, by its type constructor, the context that a statement is compiled with ('Session.snapshot', which holds how it runs host actions), what makes the running of a statement the part that its caller can interrupt, and what loads a module of the name from its source.
-data Host = Host {monad :: TH.Name, context :: IO Session.Context, interruptible :: forall a. IO a -> IO a, settingMade :: IORef.IORef Bool, loadSource :: GHC.ModuleName -> Text.Text -> IO ()}
+-- | The monad the host's statements run in, by its type constructor, the context that a statement is compiled with ('Session.snapshot', which holds how it runs host actions), what makes the running of a statement the part that its caller can interrupt, what takes the parts of a value that are made long before its last, if the value needn't be whole, and what loads a module of the name from its source.
+data Host = Host {monad :: TH.Name, context :: IO Session.Context, interruptible :: forall a. IO a -> IO a, early :: Maybe (Display.Display -> IO ()), settingMade :: IORef.IORef Bool, loadSource :: GHC.ModuleName -> Text.Text -> IO ()}
 
--- | The names the input bound, and the value of its last expression if no statement ran after it, as 'Display.toDisplay' of its type says, or by 'show', or its type if it has neither (an expression of type @()@ shows nothing). The value of an expression that a later statement follows is given to the statement's output ('Session.emitValue') before that statement runs, so that output and values read in order.
+-- | The names the input bound, and the value of its last expression if no statement ran after it, as 'Display.toDisplay' of its type says, or by 'show', or its type if it has neither (an expression of type @()@ shows nothing). The value of an expression that a later statement follows is given to the statement's output ('Session.emitValue') before that statement runs, so that output and values read in order. Of a value whose first parts the host took early, it is the rest.
 data ExecResult = ExecResult {bound :: [Text.Text], shown :: Maybe Display.Display}
     deriving (Eq, Show)
 
@@ -285,11 +285,11 @@ statement locked host options parsed = do
     withoutValues Step{names, scope, part, hides} = Step{names, bounds = [], scope, part, hides}
 
 runParsed :: (forall a. GHC.Ghc a -> IO a) -> Host -> GHC.GhciLStmt GHC.GhcPs -> IO (ExecResult, Step)
-runParsed locked host@Host{interruptible} parsed = do
+runParsed locked host@Host{interruptible, early} parsed = do
     (result, planned) <- locked (plan host.monad parsed)
     let around :: GHC.Ghc a -> GHC.Ghc a
         around = maybe id (const keepMonomorphismRestriction) result
-    (step, forcing) <- runOne locked around host planned (maybe nothingShown showIt result)
+    (step, forcing) <- runOne locked around host planned (maybe nothingShown (showIt early) result)
     shown <- interruptible forcing `Exception.catch` \exception -> locked (failing exception step.names) >> Exception.throwIO exception
     pure (ExecResult{bound = map nameText step.names, shown}, step)
 
@@ -453,8 +453,8 @@ boundValues interruptible ids = traverse bound [identifier | identifier <- ids, 
     compiling :: GHC.LHsExpr GHC.GhcPs -> GHC.Ghc (Maybe (IO a))
     compiling expression = either (\(_ :: GHC.SourceError) -> Nothing) (Just . Unsafe.unsafeCoerce) <$> Catch.try (GHC.compileParsedExpr expression)
 
-showIt :: GHC.Type -> GHC.Ghc (IO (Maybe Display.Display))
-showIt itType
+showIt :: Maybe (Display.Display -> IO ()) -> GHC.Type -> GHC.Ghc (IO (Maybe Display.Display))
+showIt early itType
     | GHC.isUnitTy itType = nothingShown
     | otherwise =
         Catch.try (displayWith 'Display.toDisplay) >>= \case
@@ -467,19 +467,25 @@ showIt itType
         shown <- GHC.compileParsedExpr (GHC.nlHsApp (GHC.nlHsVar (Bridge.original function)) (GHC.nlHsVar Bridge.it))
         pure do
             Unsafe.unsafeCoerce shown >>= \case
-                Display.Stack parts -> asTheyCome parts
+                Display.Stack parts | Just take' <- early -> asTheyCome take' parts
                 display -> (if display == Display.Plain "" then Nothing else Just display) <$ made display
     made display = Exception.evaluate (Text.length (Display.plain display))
-    -- of a stack that takes long to make, those parts that are made by then are shown each time, and the last of them are the value
-    asTheyCome parts = do
+    -- of a stack that takes long to make, those parts that are made by then are shown each time, and the last of them are the value; a sink may have only text, so those from a picture on are
+    asTheyCome take' parts = do
         begun <- Clock.getMonotonicTime
         let go before = \case
+                parts'@(part : _) | hasPicture part -> let whole = Display.Stack (reverse before <> parts') in Just whole <$ made whole
                 part : rest -> do
                     _ <- made part
                     now <- Clock.getMonotonicTime
-                    if now < begun + 0.3 || null rest then go (part : before) rest else Session.emitValue (Display.Stack (reverse (part : before))) >> asTheyCome rest
+                    if now < begun + 0.3 || null rest then go (part : before) rest else take' (Display.Stack (reverse (part : before))) >> asTheyCome take' rest
                 [] -> pure (Just (Display.Stack (reverse before)))
         go [] parts
+    hasPicture = \case
+        Display.Picture{} -> True
+        Display.Stack parts -> any hasPicture parts
+        Display.Table rows -> any (any hasPicture) rows
+        _ -> False
 
 nameText :: GHC.Name -> Text.Text
 nameText = Text.pack . GHC.getOccString

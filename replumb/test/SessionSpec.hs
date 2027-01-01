@@ -11,6 +11,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text qualified as Text
 import Replumb.Complete qualified as Complete
 import Replumb.Completion qualified as Completion
+import Replumb.Display qualified as Display
 import Replumb.Files qualified as Files
 import Replumb.REPL qualified as REPL
 import Replumb.REPL.Failure qualified as REPLFailure
@@ -102,6 +103,21 @@ tests =
                     other -> HUnit.assertFailure ("not interrupted: " <> show other)
                 text <- IORef.readIORef written
                 HUnit.assertBool (Text.unpack (Text.take 100 text)) ("666\n667\n668\n" `Text.isPrefixOf` text)
+        , HUnit.testCase "a value that takes long is whole where no sink takes its first parts, and for runInput" do
+            withLoaded (["import Replumb.Display", "import Replumb.Introspection"] <> rc) \Loaded{repl} -> do
+                _ <- exec repl slowly
+                showing repl "(slowly 'a', 'b', 'c')" >>= (@?= Just "'a'\n'b'\n'c'")
+                (sink, heard) <- collecting
+                REPL.withOutput repl sink (showing repl "(slowly 'a', 'b', 'c')") >>= (@?= Just "'b'\n'c'")
+                heard >>= (@?= [(REPL.Value, "'a'\n")])
+                REPL.withOutput repl sink (showing repl "plain <$> runInput \"(slowly 'a', 'b', 'c')\"") >>= (@?= Just "'a'\n'b'\n'c'")
+        , HUnit.testCase "a picture is never among the parts that come early" do
+            withLoaded ("import Replumb.Display" : rc) \Loaded{repl} -> do
+                _ <- exec repl slowly
+                (sink, heard) <- collecting
+                let picture = Display.Picture{mediaType = "image/png", base64 = ""}
+                (.shown) <$> REPL.withOutput repl sink (exec repl "(slowly 'a', Picture \"image/png\" \"\", slowly 'b', 'c')") >>= (@?= Just (Display.Stack [picture, Display.Plain "'b'", Display.Plain "'c'"]))
+                heard >>= (@?= [(REPL.Value, "'a'\n")])
         , HUnit.testCase "interrupting a running statement leaves the others running" do
             withLoaded rc \Loaded{repl} -> do
                 [startedA, _, startedB, gateB] <- bindGates repl ["startedA", "gateA", "startedB", "gateB"]
@@ -216,3 +232,7 @@ tests =
         , HUnit.testCase "a statement that doesn't type check fails with GHC's diagnostics" do
             withLoaded rc \Loaded{repl} -> rejected repl "beast && True"
         ]
+
+-- Input that defines a function which takes longer to give its argument than a value is waited for.
+slowly :: Text.Text
+slowly = "import Control.Concurrent\nimport System.IO.Unsafe\nslowly value = unsafePerformIO (value <$ threadDelay 400000)"
