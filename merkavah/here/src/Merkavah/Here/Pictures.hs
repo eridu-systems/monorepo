@@ -10,7 +10,7 @@ import Merkavah.Me (Me (..))
 import Merkavah.Session (current)
 
 attached :: Ledger -> Text -> IO (Text, [Upload])
-attached ledger text = current >>= \me -> Attachment.attached me.fileAt ledger text
+attached ledger text = current >>= \me -> Attachment.attached me ledger text
 
 embedded :: Ledger -> Text -> IO Text
 embedded ledger text = current >>= \me -> Attachment.embedded me.fileAt ledger text

@@ -52,7 +52,7 @@ say me place text = sayWith me place text []
 -- | 'say' with files.
 sayWith :: Me -> Text -> Text -> [FilePath] -> IO ()
 sayWith me place text paths = asMe me \ledger own -> do
-    (rest, uploads) <- attached me.fileAt ledger text
+    (rest, uploads) <- attached me ledger text
     more <- traverse (upload me.fileAt) paths
     void (Internal.say ledger own place rest (uploads <> more))
 
@@ -63,7 +63,7 @@ reply me words' text = replyWith me words' text []
 -- | 'reply' with files.
 replyWith :: Me -> Text -> Text -> [FilePath] -> IO ()
 replyWith me words' text paths = message False me words' \ledger own event -> do
-    (rest, uploads) <- attached me.fileAt ledger text
+    (rest, uploads) <- attached me ledger text
     more <- traverse (upload me.fileAt) paths
     void (Internal.reply ledger own event rest (uploads <> more))
 

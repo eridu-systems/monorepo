@@ -10,6 +10,7 @@ import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Kushim (Mark (..))
+import Merkavah.Artifact (Site (..))
 import Merkavah.Me (Me (..))
 import Merkavah.Memory.Search (Around (..), Hit (..))
 import Merkavah.Moment (shown)
@@ -26,8 +27,14 @@ import System.FilePath ((</>))
 
 -- | The agent on the branch of the ledger that is here. The paths in its texts begin at a statement's directory.
 agent :: FilePath -> Text -> Me
-agent place branch = Me{opening = withOwnLedger place, branch = Mark branch, fileAt}
+agent place branch = Me{opening = withOwnLedger place, branch = Mark branch, fileAt, site}
   where
+    site = do
+        address <- text "MERKAVAH_PAGES"
+        uploads <- text "MERKAVAH_PAGES_UPLOADS"
+        browser <- variable "MERKAVAH_BROWSER"
+        pure ((\address' uploads' -> Site{address = address', uploads = uploads', browser}) <$> address <*> uploads)
+    text = fmap (fmap Text.pack) . variable
     fileAt path = do
         Path file <- only "attach" (fromString path)
         Path directory <- pwd

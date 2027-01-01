@@ -58,6 +58,7 @@ in
     "typed-process"
     "unicode-transforms"
     "unix"
+    "uuid"
     "wai"
     "warp"
   ];

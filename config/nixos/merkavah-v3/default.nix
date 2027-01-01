@@ -92,6 +92,8 @@ let
             MERKAVAH_FEEDBACK = "@board";
             MERKAVAH_SEARXNG = config.eridu.web.searxng;
             MERKAVAH_BROWSER = config.eridu.web.browser;
+            MERKAVAH_PAGES = "https://pages.eridu.systems";
+            MERKAVAH_PAGES_UPLOADS = "http://${mesh.hosts.eridu.address}:${toString (import ../../hosts/eridu/pages/port.nix)}";
             MERKAVAH_COMPUTER = "/run/computer/${name}";
             MERKAVAH_SCREEN = lib.getExe merkavah.packages.${pkgs.stdenv.hostPlatform.system}.merkavah-windows;
           }

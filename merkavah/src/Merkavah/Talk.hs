@@ -1,5 +1,5 @@
 -- | What an agent says to others, for its statements. What is only for Discord or for channels is in "Merkavah.Discord" and "Merkavah.Channel".
-module Merkavah.Talk (agents, Listed (..), tell, ask, reply, react, conversation) where
+module Merkavah.Talk (agents, Listed (..), tell, ask, reply, react, takeBack, conversation) where
 
 import Control.Monad (void)
 import Data.List (partition)
@@ -7,6 +7,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Kushim (Ledger, Mark (..))
 import Kushim qualified
+import Merkavah.Artifact qualified as Artifact
 import Merkavah.Attachment (attached, embedded, messages)
 import Merkavah.Channel.Internal qualified as Channel
 import Merkavah.Discord.Internal qualified as Discord
@@ -42,12 +43,18 @@ reply me words' text =
     toMessage
         me
         words'
-        (\ledger own message -> attached me.fileAt ledger text >>= void . uncurry (Discord.reply ledger own message))
+        (\ledger own message -> attached me ledger text >>= void . uncurry (Discord.reply ledger own message))
         (\ledger own message -> embedded me.fileAt ledger text >>= Channel.reply ledger own message)
 
 -- | Reacts to a message in a channel or on Discord, given as 'reply' takes it: @react me "how much barley" "👍"@, or on Discord with an emoji of the server, @":blob:"@. In a channel it can be any text, with files too, and is said right off the message, not at the channel's end. Whose message it is hears it, and is woken only by its name.
 react :: Me -> Text -> Text -> IO ()
 react me words' emoji = toMessage me words' (\ledger own message -> Discord.react ledger own message emoji) (\ledger own message -> embedded me.fileAt ledger emoji >>= Channel.react ledger own message)
+
+-- | Takes back a web page that you sent, with all its versions, by its link.
+takeBack :: Me -> Text -> IO ()
+takeBack me link = asMe me \ledger _ -> do
+    site <- me.site >>= maybe (ioError (userError "web pages aren't shared here")) pure
+    Artifact.takeBack site ledger link >>= either (ioError . userError . Text.unpack) pure
 
 -- | Shows the conversation that a message in a channel or on Discord is part of, whether you were in it or not, given as 'reply' takes the message, or by the name that a "feed" event has for it: @conversation me "3f9a2c17"@.
 conversation :: Me -> Text -> IO Display

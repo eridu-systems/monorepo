@@ -14,8 +14,10 @@ import Haskcord (Upload (..))
 import Haskcord qualified
 import Kushim (Entry (..), Ledger, Ref (..))
 import Kushim qualified
+import Merkavah.Artifact (Shared (..), share)
 import Merkavah.FFmpeg (packed, unpacked)
 import Merkavah.Inference (Message (User), Part (..), Rich)
+import Merkavah.Me (Me (..))
 import Merkavah.Picture (blobOf, filesIn, link, linking, naming, pictureType)
 import Merkavah.View qualified as View
 import Network.Mime qualified as Mime
@@ -23,20 +25,26 @@ import Replumb.Client (Display (..))
 import System.Directory (createDirectoryIfMissing, getTemporaryDirectory)
 import System.FilePath (takeFileName, (</>))
 
--- | The text without its files, and those, given where a file is that it names. An address on the web stays in it.
-attached :: (FilePath -> IO FilePath) -> Ledger -> Text -> IO (Text, [Upload])
-attached fileAt ledger text = do
+-- | The text without its files, and those. An address on the web stays in it, and a web page becomes its link and a picture, if it can be shared.
+attached :: Me -> Ledger -> Text -> IO (Text, [Upload])
+attached me ledger text = do
     (rest, uploads) <- runWriterT (linking taking text)
     pure (Text.strip rest, uploads)
   where
     taking words' target
         | "ref:" `Text.isPrefixOf` target = do
-            (_, known, content) <- lift (seen ledger target)
+            (Ref hash, known, content) <- lift (seen ledger target)
             -- Discord's previews have a PNG as it is, but lose some of a WebP
             (mediaType, bytes) <- lift (unpacked known content)
-            "" <$ tell [Upload{filename = called words' mediaType, mimeType = mediaType, bytes}]
+            -- pages without a name aren't versions of each other
+            sent Upload{filename = called (if Text.null words' && mediaType == "text/html" then Text.take 8 hash else words') mediaType, mimeType = mediaType, bytes}
         | "://" `Text.isInfixOf` target = pure (link words' target)
-        | otherwise = lift (upload fileAt (Text.unpack target)) >>= \file -> "" <$ tell [file]
+        | otherwise = lift (upload me.fileAt (Text.unpack target)) >>= sent
+    sent file = do
+        site <- if file.mimeType == "text/html" then lift me.site else pure Nothing
+        lift (traverse (\site' -> share site' ledger file.filename file.bytes) site) >>= \case
+            Just (Right shared) -> ("<" <> shared.url <> ">") <$ tell [Upload{filename = file.filename <> ".png", mimeType = "image/png", bytes} | Just bytes <- [shared.preview]]
+            _ -> "" <$ tell [file]
     called words' mediaType = case Text.map (\character -> if character `elem` ("/\\ |" :: String) then '-' else character) words' of
         "" -> "file." <> endingOf mediaType
         name | "." `Text.isInfixOf` name -> name
