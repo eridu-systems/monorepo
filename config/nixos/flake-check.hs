@@ -57,6 +57,8 @@ main :: IO ()
 main = do
     nix : budget : larger : flake : level <- getArgs
     Metadata{url} <- decoded =<< run nix ["flake", "metadata", "--json", flake]
+    -- to unpack a large input takes most of the budget of the output that needs it
+    _ <- run nix ["flake", "prefetch-inputs", flake]
     system <- Text.strip <$> run nix ["config", "show", "system"]
     taking <- decoded (Text.pack larger)
     let settings = Settings{nix, url, budget = read budget, larger = taking}
