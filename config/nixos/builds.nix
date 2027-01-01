@@ -1,5 +1,5 @@
-# Builds between the machines (CACHE.md): each sends its own to whichever has room (build-hook.hs), and those of
-# builders.nix take the others', through a login that nix doesn't trust.
+# Builds between the machines (CACHE.md): each sends its own to whichever has room (build-hook.hs), and the
+# `builders` take the others', through a login that nix doesn't trust.
 {
   config,
   lib,
@@ -63,9 +63,27 @@ in
 
   options.networking.wireguardMesh = {
     builders = lib.mkOption {
-      description = "The machines that take builds from the others.";
+      description = "The machines that take builds from the others, by their hostnames in the mesh, and how they are used.";
       type = lib.types.attrsOf lib.types.attrs;
-      default = import ./builders.nix;
+      default = {
+        mattock = {
+          maxJobs = 8;
+          speedFactor = 25;
+          supportedFeatures = [
+            "ca-derivations"
+            "kvm"
+            "big-parallel"
+            "nixos-test"
+          ];
+        };
+        # its 8 GB can't hold a build beside what it serves
+        eridu = {
+          maxJobs = 1;
+          speedFactor = 4;
+          preferLocalBuildOnly = true;
+          memoryMax = "1G";
+        };
+      };
     };
   };
 

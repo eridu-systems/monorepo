@@ -29,16 +29,26 @@ let
   # what this repository doesn't say, or the made-up values of ./example
   private = import inputs.private;
   inherit (private) username;
-  fill = import ./lib/fill.nix {
-    inherit (private)
-      username
-      nick
-      discord
-      discordServer
-      ;
-    agentsAddress = private.mesh.hosts.${agentsHost}.address;
-    nammuPort = toString private.identities.agents.nammu.port;
-  };
+  # A text file with these values where it says @NAME@.
+  fill =
+    let
+      values = {
+        inherit (private)
+          username
+          nick
+          discord
+          discordServer
+          ;
+        agentsAddress = private.mesh.hosts.${agentsHost}.address;
+        nammuPort = toString private.identities.agents.nammu.port;
+      };
+    in
+    file:
+    builtins.toFile (baseNameOf file) (
+      builtins.replaceStrings (map (name: "@${name}@") (
+        builtins.attrNames values
+      )) (builtins.attrValues values) (builtins.readFile file)
+    );
   homeDir = "/home/${username}";
   # kept outside this repo and rsynced between machines instead, since it
   # holds large files and private keys; paths under it are runtime
@@ -81,42 +91,45 @@ let
     overlays = [
       hackageInPieces
       (import ./nixos/nixpkgs-fixes.nix)
-      (import ./nixos/qgnomeplatform.nix)
+      # It reads cursor-blink-time but not cursor-blink, and maps anything under 100ms to 1200 rather than to Qt's "don't blink", which is 0.
+      # qgnomeplatform-qt6 is an override of this one, so it inherits the fix.
+      (_: prev: {
+        qgnomeplatform = prev.qgnomeplatform.overrideAttrs (old: {
+          postPatch = (old.postPatch or "") + ''
+            substituteInPlace src/common/gnomesettings.cpp \
+              --replace-fail \
+                'getSettingsProperty<int>(QStringLiteral("cursor-blink-time"))' \
+                '(g_settings_get_boolean(m_settings, "cursor-blink") ? getSettingsProperty<int>(QStringLiteral("cursor-blink-time")) : 0)' \
+              --replace-fail \
+                'if (cursorBlinkTime >= 100) {' \
+                'if (cursorBlinkTime >= 100 || cursorBlinkTime == 0) {'
+          '';
+        });
+      })
     ];
   };
   pkgsOf = host: if builtins.elem host desktops then desktopPkgs else pkgs;
 
+  themeWith = pkgs: import ./lib/theme.nix { inherit pkgs private; };
+
   # what apps/ and nixos/ both get, so a fact lives in exactly one of them.
   # It is per host because the outputs are.
-  env =
-    host:
-    let
-      inherit
-        (import ./lib {
-          pkgs = pkgsOf host;
-          inherit private;
-        })
-        theme
-        color
-        display
-        ;
-    in
-    {
-      inherit
-        private
-        fill
-        username
-        homeDir
-        syncdir
-        userKeyPath
-        userDirs
-        loginKeys
-        host
-        theme
-        color
-        ;
-      display = display host;
-    };
+  env = host: {
+    inherit
+      private
+      fill
+      username
+      homeDir
+      syncdir
+      userKeyPath
+      userDirs
+      loginKeys
+      host
+      ;
+    theme = themeWith (pkgsOf host);
+    color = import ./lib/color.nix { inherit (nixpkgs) lib; };
+    display = private.display host;
+  };
 
   apps = nixpkgs.lib.genAttrs (desktops ++ servers) (
     host:
@@ -196,7 +209,7 @@ let
         username
         loginKeys
         ;
-      inherit (import ./lib { inherit pkgs private; }) theme;
+      theme = themeWith pkgs;
       userKeys = private.userKeys;
     };
     modules = [

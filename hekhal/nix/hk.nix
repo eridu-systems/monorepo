@@ -6,10 +6,9 @@
   callPackage,
   stdenv,
   elfutils,
+  writeShellScript,
+  writeText,
 }:
-let
-  window = callPackage ./window.nix { };
-in
 {
   haskellPackages,
   main,
@@ -41,12 +40,26 @@ let
     }|g' $out/bin/hk
   '';
   libdir = "${interpreter}/lib/ghc-${sessionPackages.ghc.version}/lib";
-  hk = window {
-    name = "hk";
-    program = "${program}/bin/hk";
-    inherit fonts drivers;
-    before = "export HEKHAL_SESSION=${session}\n" + before;
-  };
+  # with a font for the title bar where the system has none that it can use
+  hk = writeShellScript "hk" ''
+    ${import ./window-environment.nix {
+      inherit fonts;
+      fontconfig = writeText "fonts.conf" ''
+        <fontconfig><dir>${fonts}</dir><cachedir prefix="xdg">fontconfig</cachedir></fontconfig>
+      '';
+    }}
+    ${lib.optionalString (drivers != null) ''
+      # The drivers of another system than NixOS can't be loaded here, as they are linked with that system's libraries.
+      if [ -z "$VK_DRIVER_FILES" ] && [ ! -e /run/opengl-driver/share/vulkan ]; then
+        export VK_DRIVER_FILES="${drivers}/share/vulkan/icd.d"
+        # that of Windows is in two halves, the other of which WSL has
+        [ ! -e /dev/dxg ] || export LD_LIBRARY_PATH=/usr/lib/wsl/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+      fi
+    ''}
+    export HEKHAL_SESSION=${session}
+    ${before}
+    exec -a "$0" ${program}/bin/hk "$@"
+  '';
   session = runCommand "replumb-session" { nativeBuildInputs = [ makeBinaryWrapper ]; } ''
     makeWrapper ${sessionPackages.replumb-session.programs.replumb-session}/bin/replumb-session $out \
       --set NIX_GHC_LIBDIR ${libdir} \

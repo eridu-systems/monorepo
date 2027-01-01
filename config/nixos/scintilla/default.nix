@@ -17,7 +17,8 @@ let
     libraries = p: [
       p.aeson
       p.containers
-      (import ./discord-haskell.nix { inherit pkgs; } p)
+      # decodes stickers of any format, and logs only the start of a payload that it can't decode
+      (pkgs.haskell.lib.appendPatch p.discord-haskell ./discord-haskell.patch)
       p.http-client
       p.optparse-applicative
       p.text

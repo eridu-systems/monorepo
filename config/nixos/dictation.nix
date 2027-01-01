@@ -2,7 +2,10 @@
 { pkgs, private, ... }:
 let
   voxtype = pkgs.voxtype.override { vulkanSupport = true; };
-  model = import ./whisper.nix { inherit pkgs; };
+  model = pkgs.fetchurl {
+    url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin";
+    sha256 = "1qm7zxamlvac564c3270wqqqks5wc7532q3fqi01zbfmkiq22hir";
+  };
   asTyped = pkgs.writeScript "as-typed" ''
     #!${pkgs.perl}/bin/perl -0777 -p -CSA
     s/^\s+|\s+$//g;

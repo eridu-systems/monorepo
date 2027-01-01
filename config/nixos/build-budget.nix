@@ -75,7 +75,7 @@ in
       systemd.services.nix-daemon.serviceConfig.OOMPolicy = "continue";
     }
     (lib.mkIf (!shared) {
-      # a builder of builders.nix may say less
+      # a machine of `builders` (builds.nix) may say less
       systemd.services.nix-daemon.serviceConfig.MemoryMax = lib.mkDefault "50%";
     })
     (lib.mkIf shared {

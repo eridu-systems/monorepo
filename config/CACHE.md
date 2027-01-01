@@ -18,7 +18,7 @@ To rotate a machine's key, make the next one beside it as root: `nix-store --gen
 
 ## Remote builds
 
-`nixos/builds.nix`, also on every host. The machines of `nixos/builders.nix` take builds from all the others, and every machine sends its own.
+`nixos/builds.nix`, also on every host. The machines of its `builders` take builds from all the others, and every machine sends its own.
 
 - Nix asks `nixos/build-hook.hs` about each derivation. The hook asks each machine that could build it, this one included, for the memory its builds may still use, its cores and the threads that run (`machine-report.socket`, port 5001 of the mesh address), takes the best and gives nix's own `nix __build-remote` that machine alone. A machine that doesn't answer in 2 s is passed over.
 - eridu builds only what has `preferLocalBuild`, one at a time from each sender, and its nix-daemon with all its builds has 1 GB. Anything else waits until another machine can take it. ur takes none, as its memory is the agents'. Its own go to mattock too, and it builds them itself, two at a time within 4 GB, while mattock is off, but for those that require `big-parallel`, which wait.

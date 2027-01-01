@@ -3,7 +3,7 @@
 let
   check = pkgs.writers.writeHaskellBin "check" {
     libraries = p: [
-      (import ../nixos/scintilla/discord-haskell.nix { inherit pkgs; } p)
+      (pkgs.haskell.lib.appendPatch p.discord-haskell ../nixos/scintilla/discord-haskell.patch)
       p.aeson
       p.bytestring
       p.text
