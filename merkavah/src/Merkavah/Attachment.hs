@@ -14,7 +14,7 @@ import Haskcord (Upload (..))
 import Haskcord qualified
 import Kushim (Entry (..), Ledger, Ref (..))
 import Kushim qualified
-import Merkavah.FFmpeg (packed)
+import Merkavah.FFmpeg (packed, unpacked)
 import Merkavah.Inference (Message (User), Part (..), Rich)
 import Merkavah.Picture (blobOf, filesIn, link, linking, naming, pictureType)
 import Merkavah.View qualified as View
@@ -29,7 +29,11 @@ attached fileAt ledger text = do
     pure (Text.strip rest, uploads)
   where
     taking words' target
-        | "ref:" `Text.isPrefixOf` target = lift (seen ledger target) >>= \(_, mediaType, bytes) -> "" <$ tell [Upload{filename = called words' mediaType, mimeType = mediaType, bytes}]
+        | "ref:" `Text.isPrefixOf` target = do
+            (_, known, content) <- lift (seen ledger target)
+            -- Discord's previews have a PNG as it is, but lose some of a WebP
+            (mediaType, bytes) <- lift (unpacked known content)
+            "" <$ tell [Upload{filename = called words' mediaType, mimeType = mediaType, bytes}]
         | "://" `Text.isInfixOf` target = pure (link words' target)
         | otherwise = lift (upload fileAt (Text.unpack target)) >>= \file -> "" <$ tell [file]
     called words' mediaType = case Text.map (\character -> if character `elem` ("/\\ |" :: String) then '-' else character) words' of

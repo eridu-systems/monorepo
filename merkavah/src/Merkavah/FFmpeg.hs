@@ -1,5 +1,5 @@
 -- | ffmpeg, and other programs that take a file and write one.
-module Merkavah.FFmpeg (ffmpeg, running, packed) where
+module Merkavah.FFmpeg (ffmpeg, running, packed, unpacked) where
 
 import Control.Exception (IOException, try)
 import Data.ByteString (ByteString)
@@ -28,6 +28,18 @@ packed mediaType content
   where
     -- WebP has 8 bits for a colour, and what moves is another format
     isPlain = "\x89PNG\r\n\x1a\n" `ByteString.isPrefixOf` content && ByteString.indexMaybe content 24 < Just 16 && not ("acTL" `ByteString.isInfixOf` ByteString.take 4096 content)
+
+-- | What 'packed' gave, as a PNG again. Other files stay as they are.
+unpacked :: Text -> ByteString -> IO (Text, ByteString)
+unpacked mediaType content
+    | ByteString.take 4 content == "RIFF" && ByteString.take 8 (ByteString.drop 8 content) == "WEBPVP8L" = withSystemTempDirectory "unpacked" \scratch -> do
+        let (path, larger) = (scratch </> "picture.webp", scratch </> "picture.png")
+        ByteString.writeFile path content
+        made <- try (ffmpeg scratch ["-i", path, "-frames:v", "1", larger] >> ByteString.readFile larger)
+        pure case made of
+            Right found -> ("image/png", found)
+            Left failure -> const (mediaType, content) (failure :: IOException)
+    | otherwise = pure (mediaType, content)
 
 -- | Runs ffmpeg, and gives what it said.
 ffmpeg :: FilePath -> [String] -> IO Text
