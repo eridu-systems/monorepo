@@ -115,9 +115,19 @@ in
           TriggerLimitIntervalSec = 0;
         };
       };
+      # no DynamicUser: of two that start at once, one fails, as both have the one name
+      users.groups.machine-report = { };
+      users.users.machine-report = {
+        isSystemUser = true;
+        group = "machine-report";
+      };
       systemd.services."machine-report@" = {
         serviceConfig = {
-          DynamicUser = true;
+          User = "machine-report";
+          NoNewPrivileges = true;
+          PrivateTmp = true;
+          ProtectHome = true;
+          ProtectSystem = "strict";
           StandardInput = "socket";
         };
         script = ''
