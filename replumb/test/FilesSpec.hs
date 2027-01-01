@@ -452,7 +452,9 @@ tests =
             completions "*.o" >>= (@?= [("*.ogg", True)])
             completions "*" >>= (@?= [("*.ogg", True)])
             mapM_ (\name -> writeFile name "") ["c.flac", "d.flac", "e.txt"]
-            completions "*" >>= (@?= [("*.flac", True), ("*.ogg", True), ("e.txt", True)])
+            completions "*" >>= (@?= [("*.flac", True), ("*.ogg", True), ("*.txt", True)])
+            writeFile "f.ogg" ""
+            completions "*" >>= (@?= [("*.ogg", True), ("*.flac", True), ("*.txt", True)])
             completions "*.f" >>= (@?= [("*.flac", True)])
         , HUnit.testCase "paths complete directories first and then by name, as a listing orders them, each with its kind" $ inTemporaryDirectory \_ -> do
             writeFile "a" ""

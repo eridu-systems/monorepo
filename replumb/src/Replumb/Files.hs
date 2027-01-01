@@ -145,7 +145,7 @@ files = Paths . pure
 filesFrom :: IO [FilePath] -> Glob
 filesFrom = Paths
 
--- | Completes as a 'Path' does. A pattern completes as what it would match with anything after it: @src/*/ma@ offers every path that @src/*/ma*@ matches. When those are files, they are offered as patterns that match the same ones: @*.@ in a directory of @.ogg@ files completes to @*.ogg@, and @*@ in one of @.ogg@ and @.flac@ files offers @*.flac@ and @*.ogg@. Files that no longer pattern covers are offered by name, as are those that only match in another case.
+-- | Completes as a 'Path' does. A pattern completes as what it would match with anything after it: @src/*/ma@ offers every path that @src/*/ma*@ matches. When those are files, they are offered as patterns that match the same ones: @*.@ in a directory of @.ogg@ files completes to @*.ogg@, and @*@ in one of @.ogg@ and @.flac@ files and a @.jpg@ offers @*.flac@, @*.ogg@ and @*.jpg@, those that match the most first. Files that no longer pattern covers are offered by name, as are those that only match in another case.
 instance Complete Glob where
     complete _ partial
         | any isPattern (Glob.components partial) = do
@@ -160,14 +160,17 @@ instance Complete Glob where
         completion entry = Completion (entry.path ++ ['/' | entry.directory]) (not entry.directory) Nothing (Just entry.kind)
         offered entries
             | any (.directory) entries = map completion entries
-            | otherwise = concatMap offerGroup (Map.elems (Map.fromListWith (flip (<>)) [(extension (baseName entry.path), [entry]) | entry <- entries]))
-        offerGroup [entry] = [completion entry]
+            | [entry] <- entries = [completion entry]
+            | otherwise = concatMap offerGroup (List.sortOn (negate . length) (Map.elems (Map.fromListWith (flip (<>)) [(extension (baseName entry.path), [entry]) | entry <- entries])))
         offerGroup group = case (widest (baseName . (.path) <$> group), group) of
             (Just suffix, entry : _) -> [Completion (partial ++ escaped suffix) True Nothing (Just entry.kind)]
             _ -> map completion group
-        widest names = List.find covers (List.tails (commonSuffix names)) >>= \suffix -> suffix <$ Monad.guard (not (null suffix))
+        widest names = List.find covers (List.tails (shared names))
           where
             covers suffix = not (null suffix) && all (matchesPartial suffix) names
+        shared = \case
+            [name] -> extension name
+            names -> commonSuffix names
         matchesPartial suffix name = case Glob.components (baseName partial ++ escaped suffix) of
             [Glob.Pattern tokens] -> Glob.matches tokens name
             [Glob.Name expected] -> expected == name
