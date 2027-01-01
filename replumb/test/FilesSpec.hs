@@ -4,7 +4,7 @@ module FilesSpec (tests) where
 import Control.Exception qualified as Exception
 import Data.ByteString qualified as ByteString
 import Data.IORef qualified as IORef
-import Data.List (isPrefixOf, isSuffixOf)
+import Data.List (isPrefixOf, isSuffixOf, nub)
 import Data.Proxy (Proxy (..))
 import Data.String (fromString)
 import Data.Text (Text)
@@ -31,6 +31,13 @@ inTemporaryDirectory :: (FilePath -> IO a) -> IO a
 inTemporaryDirectory action = Temp.withSystemTempDirectory "files" \directory -> do
     before <- Directory.getCurrentDirectory
     Exception.bracket_ (Directory.setCurrentDirectory directory) (Directory.setCurrentDirectory before) (action directory)
+
+-- | In a temporary directory, with another that is on another file system: tests have theirs in @/dev/shm@.
+betweenFileSystems :: (FilePath -> IO a) -> IO a
+betweenFileSystems action = inTemporaryDirectory \here -> Temp.withTempDirectory "/tmp" "files" \there -> do
+    devices <- traverse (fmap Posix.deviceID . Posix.getFileStatus) [here, there]
+    HUnit.assertBool "two file systems" (length (nub devices) == 2)
+    action there
 
 failsWith :: IO a -> Text -> IO ()
 failsWith action message =
@@ -124,6 +131,62 @@ tests =
             exists "e/b" >>= (@?= True)
             exists "d" >>= (@?= False)
             mv (literal "nope") "x" `failsWith` Message.pathFailed "mv" "nope" Message.doesNotExist
+            ln "nowhere" "dangling"
+            mv "dangling" "e/"
+            Posix.readSymbolicLink "e/dangling" >>= (@?= "nowhere")
+            mkdir "f/e/kept"
+            mv "e" "f" `failsWith` Message.pathFailed "mv" "f/e" Message.isNotEmpty
+            exists "e/b" >>= (@?= True)
+        , HUnit.testCase "mv to another file system keeps permissions, times and links, and leaves nothing behind" $ betweenFileSystems \there -> do
+            mkdir "s/sub"
+            mkdir "s/locked"
+            writeFile "s/sub/f" "barley"
+            writeFile "s/locked/g" "goat"
+            writeFile "s/.hidden" ""
+            Posix.createLink "s/sub/f" "s/twin"
+            ln "sub/f" "s/link"
+            ln "nowhere" "s/dangling"
+            Posix.createNamedPipe "s/pipe" 0o600
+            Posix.setFileMode "s/sub/f" 0o751
+            Posix.setFileMode "s/locked" 0o555
+            mapM_ (\path -> Posix.setFileTimesHiRes path 1000 2000.5) ["s/sub/f", "s/sub", "s"]
+            mv "s/" (literal there)
+            Directory.doesPathExist "s" >>= (@?= False)
+            Directory.listDirectory there >>= (@?= ["s"])
+            let moved = there </> "s"
+            readFile (moved </> "sub/f") >>= (@?= "barley")
+            readFile (moved </> "locked/g") >>= (@?= "goat")
+            Directory.doesFileExist (moved </> ".hidden") >>= (@?= True)
+            traverse (Posix.readSymbolicLink . (moved </>)) ["link", "dangling"] >>= (@?= ["sub/f", "nowhere"])
+            traverse (fmap Posix.modificationTimeHiRes . Posix.getFileStatus . (moved </>)) ["sub/f", "sub", "."] >>= (@?= [2000.5, 2000.5, 2000.5])
+            traverse (fmap (Posix.intersectFileModes 0o777 . Posix.fileMode) . Posix.getFileStatus . (moved </>)) ["sub/f", "locked"] >>= (@?= [0o751, 0o555])
+            traverse (fmap Posix.fileID . Posix.getFileStatus . (moved </>)) ["sub/f", "twin"] >>= \inodes -> length (nub inodes) @?= 1
+            Posix.isNamedPipe <$> Posix.getFileStatus (moved </> "pipe") >>= (@?= True)
+            Posix.setFileMode (moved </> "locked") 0o755
+        , HUnit.testCase "mv to another file system replaces a file, a link and an empty directory, and nothing that is full" $ betweenFileSystems \there -> do
+            writeFile "a" "new"
+            writeFile (there </> "a") "old"
+            ln "a" "link"
+            mkdir "d/sub"
+            mkdir (literal (there </> "d"))
+            mv (files ["a", "link", "d"]) (literal there)
+            readFile (there </> "a") >>= (@?= "new")
+            Posix.readSymbolicLink (there </> "link") >>= (@?= "a")
+            Directory.doesDirectoryExist (there </> "d/sub") >>= (@?= True)
+            Directory.listDirectory "." >>= (@?= [])
+            mkdir "d/mine"
+            mv "d" (literal there) `failsWith` Message.pathFailed "mv" (Text.pack (there </> "d")) Message.isNotEmpty
+            Directory.listDirectory "d" >>= (@?= ["mine"])
+            Directory.listDirectory (there </> "d") >>= (@?= ["sub"])
+        , HUnit.testCase "mv to another file system that can't copy all leaves the source, and no copy" $ betweenFileSystems \there -> do
+            mkdir "s"
+            writeFile "s/a" "barley"
+            writeFile "s/unreadable" "goat"
+            writeFile "s/z" "wool"
+            Posix.setFileMode "s/unreadable" 0
+            mv "s" (literal there) `failsWithPrefix` "mv: s: "
+            ls "s" >>= (@?= ["s/a", "s/unreadable", "s/z"])
+            Directory.listDirectory there >>= (@?= [])
         , HUnit.testCase "rm removes a file and refuses a directory or a missing path" $ inTemporaryDirectory \_ -> do
             writeFile "a" ""
             mkdir "d"

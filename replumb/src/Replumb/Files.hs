@@ -48,6 +48,7 @@ import Control.Monad.IO.Class qualified as MonadIO
 import Data.Bits (complement, (.&.), (.|.))
 import Data.ByteString qualified as ByteString
 import Data.Foldable (traverse_)
+import Data.Function ((&))
 import Data.List qualified as List
 import Data.Map.Strict qualified as Map
 import Data.Maybe qualified as Maybe
@@ -59,6 +60,8 @@ import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Encoding
 import Data.Text.Encoding.Error qualified as Encoding
 import Data.Time (UTCTime)
+import Foreign.C.Error (Errno (..), eXDEV)
+import GHC.IO.Exception qualified as Exception (IOException (ioe_errno))
 import Replumb.BuildTime (builtIn)
 import Replumb.Complete (Complete (..), Completion (..), Path (..))
 import Replumb.Diff (Hunk (..), Line (..), diff)
@@ -76,6 +79,7 @@ import System.FilePath ((</>))
 import System.FilePath qualified as FilePath
 import System.IO.Error qualified as IO.Error
 import System.Posix.Files qualified as Posix
+import System.Posix.Temp qualified as Temp
 import System.Process qualified as Process
 import Text.Read qualified as Read
 
@@ -355,16 +359,46 @@ copyBelow source@(Path from) target@(Path to) = do
 clash :: Path -> IO a
 clash path = refuse "cpTree" path Message.differentTypes
 
--- | Moves files or directories, which replace a file at the destination; several go into a destination that is a directory.
+-- | Moves files or directories, also to another file system, where the source is removed once all of it is copied. They replace a file or an empty directory at the destination, and several go into a destination that is a directory.
 mv :: (MonadIO m) => Glob -> Glob -> m ()
 mv sources target = eachInto "mv" sources target moveOne
 
 moveOne :: (MonadIO m) => Path -> Path -> m ()
-moveOne source@(Path from) target = do
-    present <- existsAt source
-    Monad.unless present (refuse "mv" source Message.doesNotExist)
-    Path to <- destination source target
-    attempt "mv" source (Directory.renamePath from to)
+moveOne (Path given) target = MonadIO.liftIO do
+    let from = FilePath.dropTrailingPathSeparator given
+        source = Path from
+    status <- lookInto from >>= maybe (refuse "mv" source Message.doesNotExist) pure
+    Path to <- (\(Path path) -> Path (FilePath.dropTrailingPathSeparator path)) <$> destination source target
+    replaced <- lookInto to
+    filled <- if maybe False Posix.isDirectory replaced then not . null <$> attempt "mv" (Path to) (Directory.listDirectory to) else pure False
+    Monad.when filled (refuse "mv" (Path to) Message.isNotEmpty)
+    Exception.tryJust (Monad.guard . isBetweenFileSystems) (Directory.renamePath from to) & attempt "mv" source >>= either (\() -> across source status (Path to) replaced) pure
+  where
+    isBetweenFileSystems problem = fmap Errno (Exception.ioe_errno problem) == Just eXDEV
+
+-- The copy gets the destination's name when it is whole, which replaces what a rename would and nothing else. Two mounts can show the same file, which would be removed with its source.
+across :: Path -> Posix.FileStatus -> Path -> Maybe Posix.FileStatus -> IO ()
+across source@(Path from) status target@(Path to) replaced = do
+    Monad.when (fmap identity replaced == Just (identity status)) (refuse "mv" source (Message.isTheSameAs (Text.pack to)))
+    directory <- FilePath.takeDirectory <$> Session.resolve to
+    Exception.bracket (attempt "mv" target (Temp.mkdtemp (directory </> ".mv-"))) (\copy -> attempt "mv" (Path copy) (Directory.removePathForcibly copy)) \copy -> do
+        attempt "mv" (Path copy) (Directory.removeDirectory copy)
+        clone source copy
+        attempt "mv" target (Directory.renamePath copy to)
+    Exception.try (Directory.removePathForcibly from) >>= either (refuse "mv" source . Message.copiedButNotRemoved (Text.pack to) . Text.pack . IO.Error.ioeGetErrorString) pure
+  where
+    identity found = (Posix.deviceID found, Posix.fileID found)
+
+-- With everything that a file has, links between files too, and without copying the bytes where the file system can share them.
+clone :: Path -> FilePath -> IO ()
+clone source@(Path from) to = do
+    original <- Session.resolve from
+    program <- Session.program "cp"
+    let process = (Process.proc program ["--archive", "--reflink=auto", "--no-target-directory", "--", original, to]){Process.std_in = Process.NoStream, Process.std_out = Process.NoStream, Process.std_err = Process.CreatePipe, Process.close_fds = True}
+    (code, problem) <- attempt "mv" source $ Process.withCreateProcess process \_ _ errors handle ->
+        ((\problem code -> (code, problem)) <$> ByteString.hGetContents (Maybe.fromJust errors) <*> Process.waitForProcess handle)
+            `Exception.onException` (Process.terminateProcess handle >> Process.waitForProcess handle)
+    Monad.when (code /= ExitSuccess) (refuse "mv" source (Text.strip (decode problem)))
 
 -- | Removes files or symbolic links, and refuses directories: 'rmdir' removes an empty one, 'rmTree' a whole one.
 rm :: (MonadIO m) => Glob -> m ()

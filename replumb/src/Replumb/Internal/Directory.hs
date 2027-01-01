@@ -10,6 +10,7 @@ module Replumb.Internal.Directory (
     removeFile,
     removeDirectory,
     removeDirectoryRecursive,
+    removePathForcibly,
     pathIsSymbolicLink,
     createFileLink,
     getSymbolicLinkTarget,
@@ -84,6 +85,10 @@ removeDirectory = resolved Directory.removeDirectory
 -- | Removes the directory and what is in it.
 removeDirectoryRecursive :: FilePath -> IO ()
 removeDirectoryRecursive = resolved Directory.removeDirectoryRecursive
+
+-- | Removes what is at the path, if anything, in directories that can't be written to as well.
+removePathForcibly :: FilePath -> IO ()
+removePathForcibly = resolved Directory.removePathForcibly
 
 -- | Whether the path is a symbolic link.
 pathIsSymbolicLink :: FilePath -> IO Bool

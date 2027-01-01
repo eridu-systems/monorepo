@@ -111,6 +111,18 @@ existsAndIsNotADirectory = "exists and is not a directory"
 differentTypes :: Text
 differentTypes = "is a file or link where a directory is wanted, or the reverse"
 
+-- | A directory that something would be moved over.
+isNotEmpty :: Text
+isNotEmpty = "is a directory that isn't empty"
+
+-- | A path moved to another that is the same file.
+isTheSameAs :: Text -> Text
+isTheSameAs path = "is the same file as " <> path
+
+-- | A path that was copied in order to move it, and then couldn't all be removed.
+copiedButNotRemoved :: Text -> Text -> Text
+copiedButNotRemoved path reason = "was copied to " <> path <> ", but not all of it could be removed: " <> reason
+
 -- | A directory given to @cp@.
 isADirectoryUseCpTree :: Text
 isADirectoryUseCpTree = "is a directory; cpTree copies directories"
