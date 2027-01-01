@@ -315,6 +315,31 @@ let
     addEventListener("mouseup", (e) => e.button === 1 && e.preventDefault(), true);
   '';
 
+  # Chromium's own block, which `content.autoplay` is, lets whatever is muted play, and everything once the page was clicked. Here each video waits for a click or a key of its own, and keeps it until the page has another address, so that no next video follows.
+  qutebrowserNoAutoplay = pkgs.writeTextDir "no-autoplay.js" ''
+    // ==UserScript==
+    // @name            no-autoplay
+    // @include         *
+    // @run-at          document-start
+    // @qute-js-world   main
+    // ==/UserScript==
+    (() => {
+      const started = new WeakMap();
+      const may = (media) => {
+        if (navigator.userActivation.isActive) started.set(media, location.href);
+        return started.get(media) === location.href;
+      };
+      const { play } = HTMLMediaElement.prototype;
+      HTMLMediaElement.prototype.play = function () {
+        return may(this)
+          ? play.call(this)
+          : Promise.reject(new DOMException("It wasn't asked for.", "NotAllowedError"));
+      };
+      // those with the attribute, or the browser's own controls, play without the call
+      addEventListener("play", ({ target }) => may(target) || target.pause(), true);
+    })();
+  '';
+
   # Firefox's chrome, in the theme's greys. It is registered from the store by
   # the autoconfig script below rather than copied into the profile as
   # userChrome.css, so nothing here depends on a writeable $HOME.
@@ -870,7 +895,7 @@ in
 
       # qutebrowser reads userscripts only from its XDG data and config dirs
       _scripts_dirs = greasemonkey._scripts_dirs
-      greasemonkey._scripts_dirs = lambda: _scripts_dirs() + ['${qutebrowserUserscripts}', '${qutebrowserNoMiddlePaste}']
+      greasemonkey._scripts_dirs = lambda: _scripts_dirs() + ['${qutebrowserUserscripts}', '${qutebrowserNoMiddlePaste}', '${qutebrowserNoAutoplay}']
     ''}";
   };
 }
