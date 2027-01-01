@@ -240,6 +240,7 @@ let
       ./hosts/eridu/agents-git.nix
       ./hosts/eridu/public-git.nix
       ./hosts/eridu/feedback.nix
+      ./hosts/eridu/pages
       { eridu.deploy.from = agentsHost; }
     ];
   };
@@ -307,6 +308,7 @@ flake-utils.lib.eachSystem [ "x86_64-linux" ] (system: {
     tpm-unlock = import ./tests/tpm-unlock.nix { inherit pkgs lanzaboote; };
     published-git = import ./tests/published-git.nix { inherit pkgs; };
     feedback = import ./tests/feedback.nix { inherit pkgs kushim merkavah; };
+    pages = import ./tests/pages.nix { inherit pkgs; };
     discord-haskell = import ./tests/discord-haskell.nix { inherit pkgs; };
     searxng = import ./tests/searxng.nix { inherit pkgs; };
     reports = import ./tests/reports.nix { inherit pkgs; };
