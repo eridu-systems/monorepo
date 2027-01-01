@@ -18,6 +18,7 @@ import Merkavah.FFmpeg (packed, unpacked)
 import Merkavah.Inference (Message (User), Part (..), Rich)
 import Merkavah.Picture (blobOf, filesIn, link, linking, naming, pictureType)
 import Merkavah.View qualified as View
+import Network.Mime qualified as Mime
 import Replumb.Client (Display (..))
 import System.Directory (createDirectoryIfMissing, getTemporaryDirectory)
 import System.FilePath (takeFileName, (</>))
@@ -76,12 +77,12 @@ copied ledger target = do
     let path = directory </> Text.unpack (Text.take 16 hash <> "." <> endingOf mediaType)
     path <$ ByteString.writeFile path bytes
 
--- | The file at the path.
+-- | The file at the path. A picture's type is what its bytes say, and another file's what its name does.
 upload :: (FilePath -> IO FilePath) -> FilePath -> IO Upload
 upload fileAt path = do
     file <- fileAt path
     bytes <- ByteString.readFile file
-    pure Upload{filename = Text.pack (takeFileName file), mimeType = fromMaybe "application/octet-stream" (pictureType bytes), bytes}
+    pure Upload{filename = Text.pack (takeFileName file), mimeType = fromMaybe (decodeLatin1 (Mime.defaultMimeLookup (Text.pack path))) (pictureType bytes), bytes}
 
 display :: Rich -> Display
 display parts = Stack (map part parts)

@@ -13,6 +13,7 @@ import Haskcord.Internal.Object (AttachmentID (..))
 import Kushim (Entry (..), Ledger, Ref (..), ofKind)
 import Kushim qualified
 import Merkavah
+import Merkavah.Attachment (upload)
 import Merkavah.Discord.Internal qualified as Discord
 import Merkavah.Event (Ending (..), answered, newEvent, output, request, told, woken)
 import Merkavah.Inference (Call (..), CallID (..), Message (..), Part (..), Stop (..), inWords)
@@ -214,6 +215,12 @@ tests =
                 let bodies = [showing words' goat | words' <- ["the goat|300", "the goat", "the goat|200"]]
                 files' <- filesIn ledger bodies
                 concat [[content | File{content} <- rich] | User rich <- messages files' 0 (map (entry . told "enki" at) bodies)] @?= [tiny, whole, whole]
+        , testCase "a file that is sent along is of the type that its name says, and a picture of its bytes' one" $
+            withSystemTempDirectory "files" \directory -> do
+                let typeOf name bytes = ByteString.writeFile (directory </> name) bytes >> (.mimeType) <$> upload pure (directory </> name)
+                typeOf "clip.mp4" "a film" >>= (@?= "video/mp4")
+                typeOf "goat.txt" (pngOf "a goat") >>= (@?= "image/png")
+                typeOf "sacks" "nine" >>= (@?= "application/octet-stream")
         , testCase "a picture is shown with the beginning of its ref, by which what the agent writes has it again, but not in code" $
             withLedger \ledger -> do
                 at <- now

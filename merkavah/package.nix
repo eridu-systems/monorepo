@@ -39,6 +39,7 @@ in
     "http-client-tls"
     "http-types"
     "kushim"
+    "mime-types"
     "network"
     "network-uri"
     "nisaba"
