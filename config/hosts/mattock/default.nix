@@ -30,8 +30,14 @@ let
   # On an update of llama.cpp, check whether destroy() in tools/server/server-context.cpp clears `slots` and
   # `prompt_cache` by itself (then drop the patch), and that nothing reads them while the server sleeps.
   llamaServer = llamaCpp.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ./llama-cpp-sleep.patch ];
+    patches = (old.patches or [ ]) ++ [
+      ./llama-cpp-sleep.patch
+      ./llama-cpp-spirv-cache.patch
+    ];
   });
+
+  # every build of llama.cpp keeps its compiled shaders apart
+  llamaCache = "llama-server/${baseNameOf llamaServer}";
 
   llamaModelsPreset = pkgs.writeText "llama-models.ini" private.llamaModels;
 
@@ -285,8 +291,15 @@ in
   systemd.services.llama-server = {
     description = "llama.cpp router serving local model presets on port 8080";
     after = [ "wireguard-wg0.service" ];
+    environment = {
+      GGML_VK_SPIRV_CACHE = "%C/${llamaCache}";
+      XDG_CACHE_HOME = "%C/${llamaCache}";
+      # a scheduler for each shape of batch takes hundreds of MB of host memory
+      LLAMA_GRAPH_ARENAS_DISABLE = "1";
+    };
     serviceConfig = {
       DynamicUser = true;
+      CacheDirectory = llamaCache;
       SupplementaryGroups = [
         "video"
         "render"

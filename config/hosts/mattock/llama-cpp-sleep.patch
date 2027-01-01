@@ -1,9 +1,11 @@
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index 02467d7f6..e212251ac 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
-@@ -1169,6 +1169,9 @@
-     int64_t t_last_load_progress_ms = 0;
- 
+@@ -1262,6 +1262,9 @@ private:
      void destroy() {
+         flush_prompt_cache();
+ 
 +        slots.clear();
 +        prompt_cache.reset();
 +

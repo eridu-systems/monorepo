@@ -1,0 +1,69 @@
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-shaderc.cpp b/ggml/src/ggml-vulkan/ggml-vulkan-shaderc.cpp
+index b2e5c5145..ad02af5e9 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-shaderc.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-shaderc.cpp
+@@ -6,10 +6,18 @@
+ #include <spirv-tools/libspirv.h>
+ #endif
+ 
++#include <unistd.h>
++
++#include <atomic>
++#include <cstdio>
++#include <cstdlib>
+ #include <cstring>
++#include <fstream>
++#include <functional>
+ #include <memory>
+ #include <sstream>
+ #include <string>
++#include <vector>
+ 
+ namespace {
+ 
+@@ -125,14 +133,43 @@ shaderc::SpvCompilationResult compile_variant(size_t size, const char * data, bo
+     return result;
+ }
+ 
++// Calls compile, or reads what it gave before from the directory in GGML_VK_SPIRV_CACHE, which has to be another for every build.
++template <typename F>
++std::vector<uint32_t> cached(const std::string & key, F compile) {
++    const char * dir = getenv("GGML_VK_SPIRV_CACHE");
++    if (!dir) {
++        return compile();
++    }
++    const std::string path = std::string(dir) + "/" + std::to_string(std::hash<std::string>{}(key)) + ".spv";
++    std::ifstream in(path, std::ios::binary | std::ios::ate);
++    if (in) {
++        std::vector<uint32_t> spv(in.tellg() / sizeof(uint32_t));
++        in.seekg(0);
++        in.read((char *) spv.data(), spv.size() * sizeof(uint32_t));
++        return spv;
++    }
++    std::vector<uint32_t> spv = compile();
++    if (!spv.empty()) {
++        static std::atomic<int> n_written { 0 };
++        const std::string part = path + "." + std::to_string(getpid()) + "." + std::to_string(n_written++);
++        std::ofstream(part, std::ios::binary).write((const char *) spv.data(), spv.size() * sizeof(uint32_t));
++        rename(part.c_str(), path.c_str());
++    }
++    return spv;
++}
++
+ } // namespace
+ 
+ void ggml_vk_compile_shader_variant(size_t size, const char * data, bool optimize, const char * epilogue, size_t epilogue_size, size_t n_slots,
+                                     void (*receive)(void *, const uint32_t *, size_t, const char *), void * user) {
+     std::string error;
+-    auto result = compile_variant(size, data, optimize, error, epilogue, epilogue_size, n_slots);
++    const std::string key = std::string(data, size) + "\n" + std::to_string(optimize) + " " + std::to_string(n_slots) + "\n" + std::string(epilogue, epilogue_size);
++    const std::vector<uint32_t> result = cached(key, [&] {
++        auto spv = compile_variant(size, data, optimize, error, epilogue, epilogue_size, n_slots);
++        return std::vector<uint32_t>(spv.cbegin(), spv.cend());
++    });
+     if (error.empty()) {
+-        receive(user, result.cbegin(), result.cend() - result.cbegin(), nullptr);
++        receive(user, result.data(), result.size(), nullptr);
+     } else {
+         receive(user, nullptr, 0, error.c_str());
+     }

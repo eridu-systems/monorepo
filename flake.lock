@@ -199,11 +199,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796950302,
-        "narHash": "sha256-6mEgXdBaN4uGF/Ko2Zi1TMIlUYav3y6HRaO2wwSC3K0=",
+        "lastModified": 1798838129,
+        "narHash": "sha256-m5Qtyn9MRQzUXCdKYeqptZUZhOBTAl317AszDujXGBA=",
         "owner": "ggml-org",
         "repo": "llama.cpp",
-        "rev": "d3178706c44cca43ac5f4c37b60715f9aa254938",
+        "rev": "af9545a50850bd6ccde01ff25f4b419139dacd29",
         "type": "github"
       },
       "original": {
