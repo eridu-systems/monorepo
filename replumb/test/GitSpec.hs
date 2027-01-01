@@ -227,7 +227,7 @@ tests =
                 revisions <- Completion.suggestIn repl "x \"ma" >>= succeeded
                 [candidate.replacement | candidate <- revisions.candidates] @?= ["\"main\" "]
                 acronym <- Completion.suggestIn repl "G.c" >>= succeeded
-                [candidate.label | candidate <- acronym.candidates] @?= ["Git.Commit", "Git.Copied", "Git.checkout", "Git.clone", "Git.commit", "Git.commitAll"]
+                [candidate.label | candidate <- acronym.candidates] @?= ["Git.checkout", "Git.clone", "Git.commit", "Git.commitAll", "Git.Commit", "Git.Copied"]
                 acronym' <- Completion.suggestIn repl "G.r" >>= succeeded
                 ["Git.rebaseAbort" `elem` [candidate.label | candidate <- acronym'.candidates]] @?= [True]
         ]

@@ -73,7 +73,7 @@ tests =
             labelsAfter "f [hs|g #{n} (numb" >>= (@?= ["numbers"])
             labelsAfter "f [hs|\n    m <- pure #{n}\n    putStrL" >>= (@?= ["putStrLn"])
             labelsAfter "f [hs|a|] numb" >>= (@?= ["numbers"])
-            labelsAfter "f [hsType|Mayb" >>= (@?= ["Maybe"])
+            labelsAfter "f [hsType|Mayb" >>= (@?= ["Maybe", "maybe"])
         , HUnit.testCase "typeOf takes it, and sees its values at their types" $ withREPL \repl _ -> do
             prelude repl
             _ <- exec repl "code = [hs|[#{n}]|]"

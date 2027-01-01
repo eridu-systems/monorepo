@@ -22,7 +22,7 @@ import Control.Monad.Catch (bracket_, handleAll)
 import Control.Monad.IO.Class (liftIO)
 import Data.Char (isControl, isLower, isSpace, isUpper, toLower)
 import Data.Foldable (asum, toList)
-import Data.List (isPrefixOf)
+import Data.List (elemIndex, isPrefixOf, sortOn)
 import Data.Maybe (mapMaybe)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
@@ -153,18 +153,18 @@ identifiers cache prefix = do
     names <- remembered cache "names" (Set.toAscList . Set.fromList . mapMaybe identifier <$> getRdrNamesInScope)
     session <- reifyGhc pure
     qualified <- if '.' `elem` prefix then exportedUnder cache prefix else pure []
-    qualifiers <- if '.' `elem` prefix then moduleNames cache else if any isUpper (take 1 prefix) then topModules <$> moduleNames cache else pure []
+    qualifiers <- if '.' `elem` prefix then moduleNames cache else if null prefix then pure [] else topModules <$> moduleNames cache
     let candidate name = Candidate (name ++ " ") name (reflectGhc (describe name) session) True Nothing
         offered name = '.' `elem` prefix || '.' `notElem` name
-        scoped = matching offered prefix (if null qualified then names else Set.toAscList (Set.fromList (qualified ++ names)))
+        scoped = filter offered (if null qualified then names else Set.toAscList (Set.fromList (qualified ++ names)))
         qualifier name = Candidate (name ++ ".") name (pure Nothing) False Nothing
-    pure (Suggestions (length prefix) prefix (map candidate scoped ++ map qualifier (filter (qualifiedBy prefix) qualifiers)))
+    pure (Suggestions (length prefix) prefix (ranked ([(rank prefix name, candidate name) | name <- scoped] ++ [(rank prefix name, qualifier name) | name <- qualifiers, qualifiedBy prefix name])))
 
 modules :: Cache -> String -> Ghc Suggestions
 modules cache prefix = do
     names <- moduleNames cache
     let candidate name = Candidate (name ++ " ") name (pure Nothing) False Nothing
-    pure (Suggestions (length prefix) prefix (map candidate (matching (const True) prefix names)))
+    pure (Suggestions (length prefix) prefix (ranked [(rank prefix name, candidate name) | name <- names]))
 
 topModules :: [String] -> [String]
 topModules names = Set.toAscList (Set.fromList (map (takeWhile (/= '.')) names))
@@ -173,38 +173,42 @@ moduleNames :: Cache -> Ghc [String]
 moduleNames cache = remembered cache "modules" (map Text.unpack . Set.toAscList <$> Unimported.visibleModules)
 
 qualifiedBy :: String -> String -> Bool
-qualifiedBy prefix name = prefix `isPrefixOf` name || (length typed == length full && (length typed >= 3 || take 1 typed == take 1 full) && partsMatch typed full)
+qualifiedBy prefix name = lower prefix `isPrefixOf` lower name || length typed >= 3 || take 1 typed == take 1 (splitDots (lower name))
   where
+    typed = splitDots (lower prefix)
+
+lower :: String -> String
+lower = map toLower
+
+-- | How well the name goes on from the prefix, if it does: the best is 0, and any that has its case is better than one that doesn't.
+rank :: String -> String -> Maybe Int
+rank prefix name = elemIndex True [starts id, partsMatch id typed full, starts lower, partsMatch lower typed full]
+  where
+    starts cased = cased prefix `isPrefixOf` cased name
     typed = splitDots prefix
     full = splitDots name
 
-partsMatch :: [String] -> [String] -> Bool
-partsMatch typed full = and (zipWith (\part whole -> part `isPrefixOf` whole || map toLower part `isPrefixOf` map toLower (initials whole)) typed full)
+ranked :: [(Maybe Int, a)] -> [a]
+ranked values = map snd (sortOn fst [(place, value) | (Just place, value) <- values])
+
+-- | Whether each part starts with what is typed of it, or its initials do, as the function makes their case.
+partsMatch :: (String -> String) -> [String] -> [String] -> Bool
+partsMatch cased typed full = length typed == length full && and (zipWith (\part whole -> any ((cased part `isPrefixOf`) . cased) [whole, initials whole]) typed full)
 
 exportedUnder :: Cache -> String -> Ghc [String]
 exportedUnder cache prefix = case break (== '.') (reverse prefix) of
     (_, '.' : reversed) -> handleAll (const (pure [])) do
         let qualifier = splitDots (reverse reversed)
             matches name = case qualifier of
-                [only] -> only == name
-                _ -> partsMatch qualifier (splitDots name)
+                [only] -> lower only == lower name
+                _ -> partsMatch lower qualifier (splitDots name)
         visible <- moduleNames cache
-        concat <$> traverse exportsOf (take 8 [name | name <- visible, matches name, length (splitDots name) == length qualifier])
+        concat <$> traverse exportsOf (take 8 [name | name <- visible, matches name])
     _ -> pure []
   where
     exportsOf name = do
         info <- getModuleInfo =<< findModule (mkModuleName name) Nothing
         pure [name ++ '.' : text | exported <- maybe [] modInfoExports info, let text = getOccString exported, any isIdentStart (take 1 text)]
-
-matching :: (String -> Bool) -> String -> [String] -> [String]
-matching offering prefix everything = filter offered everything ++ [name | name <- everything, not (offered name), initialed name]
-  where
-    offered name = prefix `isPrefixOf` name && offering name
-    initialed name
-        | '.' `elem` prefix = length parts == length (splitDots name) && and (zipWith (\typed full -> typed `isPrefixOf` full || initialsStart typed full) parts (splitDots name))
-        | otherwise = '.' `notElem` name && length prefix >= 2 && initialsStart prefix name
-    parts = splitDots prefix
-    initialsStart typed full = map toLower typed `isPrefixOf` map toLower (initials full)
 
 importLine :: Cache -> String -> Maybe (Ghc Suggestions)
 importLine cache before = case words line of
@@ -296,7 +300,7 @@ literals cache preceding token contents = do
     named <- case literal.wanted of
         NoNames -> pure []
         NamesInScope -> namesAt contents
-        NamesAndModules -> (<>) <$> (filter (\(Candidate _ _ _ isName _) -> isName) <$> namesAt contents) <*> modulesAt contents
+        NamesAndModules -> fmap (sortOn (\(Candidate _ name _ _ _) -> not (contents `isPrefixOf` name))) $ (<>) <$> (filter (\(Candidate _ _ _ isName _) -> isName) <$> namesAt contents) <*> modulesAt contents
     pure (Suggestions (length token) (opened contents) (map candidate literal.completions ++ named))
   where
     candidate (Completion text done described kind) =

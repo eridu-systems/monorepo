@@ -145,14 +145,16 @@ files = Paths . pure
 filesFrom :: IO [FilePath] -> Glob
 filesFrom = Paths
 
--- | Completes as a 'Path' does. A pattern completes as what it would match with anything after it: @src/*/ma@ offers every path that @src/*/ma*@ matches. When those are files, they are offered as patterns that match the same ones: @*.@ in a directory of @.ogg@ files completes to @*.ogg@, and @*@ in one of @.ogg@ and @.flac@ files offers @*.flac@ and @*.ogg@. Files that no longer pattern covers are offered by name.
+-- | Completes as a 'Path' does. A pattern completes as what it would match with anything after it: @src/*/ma@ offers every path that @src/*/ma*@ matches. When those are files, they are offered as patterns that match the same ones: @*.@ in a directory of @.ogg@ files completes to @*.ogg@, and @*@ in one of @.ogg@ and @.flac@ files offers @*.flac@ and @*.ogg@. Files that no longer pattern covers are offered by name, as are those that only match in another case.
 instance Complete Glob where
     complete _ partial
         | any isPattern (Glob.components partial) = do
-            matched <- Exception.try @FilesFailure (expansion (if "*" `List.isSuffixOf` partial then partial else partial ++ "*"))
-            either (const (pure [])) (fmap (offered . ordered) . traverse entryOf) matched
+            fitting <- matched id
+            others <- filter (`Set.notMember` Set.fromList fitting) <$> matched Glob.ignoringCase
+            concat <$> traverse (fmap (offered . ordered) . traverse entryOf) [fitting, others]
         | otherwise = complete (Proxy @Path) partial
       where
+        matched change = either (const []) id <$> Exception.try @FilesFailure (expansionAs change (if "*" `List.isSuffixOf` partial then partial else partial ++ "*"))
         isPattern (Glob.Name _) = False
         isPattern _ = True
         completion entry = Completion (entry.path ++ ['/' | entry.directory]) (not entry.directory) Nothing (Just entry.kind)
@@ -180,8 +182,11 @@ instance Complete Glob where
         commonPrefix _ _ = []
 
 expansion :: String -> IO [FilePath]
-expansion pattern = do
-    found <- concat <$> traverse alternative alternatives
+expansion = expansionAs id
+
+expansionAs :: ([Glob.Component] -> [Glob.Component]) -> String -> IO [FilePath]
+expansionAs change pattern = do
+    found <- concat <$> traverse (alternative change) alternatives
     if null found && not (all (all isName . Glob.components) alternatives)
         then Exception.throwIO (FilesFailure (Text.unpack (Message.pathFailed "glob" (Text.pack pattern) Message.matchesNothing)))
         else pure (Set.toAscList (Set.fromList found))
@@ -191,14 +196,14 @@ expansion pattern = do
 isName :: Glob.Component -> Bool
 isName = \case Glob.Name _ -> True; _ -> False
 
-alternative :: String -> IO [FilePath]
-alternative pattern = do
+alternative :: ([Glob.Component] -> [Glob.Component]) -> String -> IO [FilePath]
+alternative change pattern = do
     found <- case parts of
         Glob.Name name@('~' : _) : rest | take 1 pattern == "~" -> expandHome name >>= \home -> walk home rest
         _ -> walk (if take 1 pattern == "/" then "/" else "") parts
     if all isName parts then pure found else Monad.filterM exists' found
   where
-    parts = Glob.components pattern
+    parts = change (Glob.components pattern)
     exists' path = either (const False) (const True) <$> Exception.try @IO.Error.IOError (Directory.getSymbolicLinkStatus path)
 
 walk :: FilePath -> [Glob.Component] -> IO [FilePath]

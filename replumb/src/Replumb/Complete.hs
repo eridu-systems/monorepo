@@ -14,7 +14,6 @@ module Replumb.Complete (
 
 import Control.Exception (IOException, try)
 import Data.Functor ((<&>))
-import Data.List (isPrefixOf)
 import Data.Proxy (Proxy (..))
 import Data.String (IsString (..))
 import Data.Text qualified as Text
@@ -23,6 +22,7 @@ import System.FilePath ((</>))
 import Replumb.Code (Code)
 import Replumb.Entry (Entry (..), Kind, entriesIn, entryOf, isHidden, ordered)
 import Replumb.Haskell (Expression, Name, TypeExpression)
+import Replumb.Internal.Completion.Prefix (startingWith)
 import Replumb.Internal.Home (expandHome)
 import Replumb.Text (ToText (..))
 
@@ -79,17 +79,17 @@ instance IsString Path where
 instance ToText Path where
     toText (Path path) = Text.pack path
 
--- | Completes the last component, in the order and with the marks that a listing has ('Replumb.Entry'). Directories aren't finished, so that completing again goes on into them. Dotfiles, `.` and `..` are only offered once a dot is typed.
+-- | Completes the last component, whatever its case, in the order and with the marks that a listing has ('Replumb.Entry'). Directories aren't finished, so that completing again goes on into them. Dotfiles, `.` and `..` are only offered once a dot is typed.
 instance Complete Path where
     complete _ partial = do
         listed <- try (expandHome (if null dir then "." else dir) >>= \directory -> (<>) <$> entriesIn directory <*> traverse (\name -> entryOf (directory </> name) <&> \entry -> entry{path = name}) [".", ".."])
         pure case listed :: Either IOException [Entry] of
             Left _ -> []
-            Right entries -> candidate <$> ordered (filter offered entries)
+            Right entries -> candidate <$> startingWith prefix (.path) (ordered (filter offered entries))
       where
         dir = reverse (dropWhile (/= '/') (reverse partial))
         prefix = drop (length dir) partial
-        offered entry = prefix `isPrefixOf` entry.path && (not (isHidden entry.path) || take 1 prefix == ".")
+        offered entry = not (isHidden entry.path) || take 1 prefix == "."
         candidate entry = Completion (dir ++ entry.path ++ ['/' | entry.directory]) (not entry.directory) Nothing (Just entry.kind)
 
 -- | Completions for a literal in the place of the function's argument. The prompt abstracts the literal being typed into that argument, so that the typechecker works out what it should be.

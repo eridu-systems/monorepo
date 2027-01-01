@@ -444,6 +444,7 @@ tests =
             completions "src/*" >>= (@?= [("src/alpha/", False), ("src/beta/", False)])
             completions "src/.*" >>= (@?= [("src/.hidden", True)])
             completions "src/*/zz" >>= (@?= [])
+            completions "src/*/MAN" >>= (@?= [("src/alpha/man.txt", True)])
         , HUnit.testCase "a Glob completes to the longest pattern that matches the same files" $ inTemporaryDirectory \_ -> do
             mapM_ (\name -> writeFile name "") ["a.ogg", "b.ogg"]
             let completions partial = fmap (\(Completion text done _ _) -> (text, done)) <$> complete (Proxy @Glob) partial
@@ -469,6 +470,14 @@ tests =
             fmap (\(Completion text done _ _) -> (text, done)) <$> complete (Proxy @Path) "d" >>= (@?= [("dir/", False), ("dog", True)])
             fmap (\(Completion text done _ _) -> (text, done)) <$> complete (Proxy @Path) "." >>= (@?= [("./", False), ("../", False), (".hidden", True)])
             fmap (\(Completion text done _ _) -> (text, done)) <$> complete (Proxy @Path) "dir/." >>= (@?= [("dir/./", False), ("dir/../", False)])
+        , HUnit.testCase "paths complete in any case, those with the typed one first" $ inTemporaryDirectory \_ -> do
+            mkdir "DOCUMENTS/Inner"
+            mkdir "documents"
+            writeFile "docket" ""
+            let completions partial = fmap (\(Completion text _ _ _) -> text) <$> complete (Proxy @Path) partial
+            completions "doc" >>= (@?= ["documents/", "docket", "DOCUMENTS/"])
+            completions "DOC" >>= (@?= ["DOCUMENTS/", "documents/", "docket"])
+            completions "DOCUMENTS/in" >>= (@?= ["DOCUMENTS/Inner/"])
         , HUnit.testCase "write, view, edit and editAll" $ inTemporaryDirectory \_ -> do
             show <$> write "notes/a.txt" "one\ntwo\nthree\n" >>= (@?= "notes/a.txt: +3 -0")
             show . (.hunks) <$> write "notes/b.txt" "one\ntwo\nthree\n" >>= (@?= "@@ -0,0 +1,3 @@\n+one\n+two\n+three")

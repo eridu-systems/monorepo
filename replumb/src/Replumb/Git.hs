@@ -53,6 +53,7 @@ import Replumb.Complete (Complete (..), Completion (..), Path (..))
 import Replumb.Diff (FileDiff (..), Hunk (..))
 import Replumb.Diff qualified as Diff
 import Replumb.Display (Display (..), ToDisplay (..))
+import Replumb.Internal.Completion.Prefix (startingWith)
 import Replumb.Internal.Session qualified as Session
 import Replumb.Message qualified as Message
 import System.Exit (ExitCode (..))
@@ -325,7 +326,7 @@ instance Complete Rev where
     complete _ partial = do
         refs <- listing ["for-each-ref", "--format=%(refname:short)\t%(symref)\t%(subject)", "refs/heads", "refs/remotes", "refs/tags"]
         commits <- listing ["log", "-n", "50", "--format=%h\t\t%s"]
-        pure [Completion (Text.unpack name) True (Just (Text.unpack subject)) Nothing | (name, symref, subject) <- refs <> commits, Text.null symref, Text.pack partial `Text.isPrefixOf` name]
+        pure [Completion (Text.unpack name) True (Just (Text.unpack subject)) Nothing | (name, symref, subject) <- startingWith partial (\(name, _, _) -> Text.unpack name) (refs <> commits), Text.null symref]
       where
         listing arguments =
             Exception.try @Exception.SomeException (run arguments) >>= \case

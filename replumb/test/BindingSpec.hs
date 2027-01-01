@@ -92,7 +92,7 @@ tests =
             replacementsAfter "typeOf \"Data.Char.isAlphaN" >>= (@?= ["\"Data.Char.isAlphaNum\""])
             labelsAfter "Data.Char.isAlphaN" >>= (@?= ["Data.Char.isAlphaNum"])
             replacementsAfter "Data.Cha" >>= (@?= ["Data.Char.", "Data.Char.Patterns."])
-            labelsAfter "Replumb.G" >>= (@?= ["Replumb.Glob", "Replumb.grep", "Replumb.Generation", "Replumb.Generation.Build", "Replumb.Git"])
+            labelsAfter "Replumb.G" >>= (@?= ["Replumb.Glob", "Replumb.Generation", "Replumb.Generation.Build", "Replumb.Git", "Replumb.grep"])
             labelsAfter "Replumb.Git.pul" >>= (@?= ["Replumb.Git.pull", "Replumb.Git.pullRev"])
             labelsAfter "Replumb.Git.pR" >>= (@?= ["Replumb.Git.pullRev"])
             labelsAfter "Replumb.G.pul" >>= (@?= ["Replumb.Git.pull", "Replumb.Git.pullRev"])
@@ -101,6 +101,16 @@ tests =
             _ <- exec repl "data DataThing = DataThing"
             labelsAfter "Data" >>= \labels -> HUnit.assertBool (show labels) ("Data" `elem` labels && "DataThing" `elem` labels)
             replacementsAfter "Dat" >>= \replacements -> HUnit.assertBool (show replacements) ("Data." `elem` replacements)
+        , HUnit.testCase "names complete in any case, those with the typed one first, and replace what is typed" $ withREPL \repl _ -> do
+            _ <- exec repl "import Replumb.Introspection\nimport Data.Char qualified\ndata GoatPen = GoatPen\ngoatpenKey = 1 :: Int\ngOATS = 2 :: Int"
+            let suggestionsAfter before = Completion.suggestIn repl before >>= succeeded
+                labelsAfter before = fmap (.label) . (.candidates) <$> suggestionsAfter before
+            labelsAfter "goatp" >>= (@?= ["goatpenKey", "GoatPen"])
+            labelsAfter "GoatP" >>= (@?= ["GoatPen", "goatpenKey"])
+            mapped <- suggestionsAfter "x mapm"
+            (mapped.replacing, take 2 (map (.replacement) mapped.candidates)) @?= (4, ["mapM ", "mapM_ "])
+            labelsAfter "data.char.isalphan" >>= (@?= ["Data.Char.isAlphaNum"])
+            labelsAfter "import data.char" >>= (@?= ["Data.Char", "Data.Char.Patterns"])
         , HUnit.testCase "each item that ran is given in order with what it is, those before a failing item too" do
             withREPL \repl _ -> do
                 given <- IORef.newIORef []

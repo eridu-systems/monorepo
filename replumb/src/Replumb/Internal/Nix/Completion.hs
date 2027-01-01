@@ -17,6 +17,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import Replumb.Complete (Complete (..), Completion (..), Path (..))
+import Replumb.Internal.Completion.Prefix (startingWith)
 import Replumb.Internal.Home (expandHome)
 import System.Directory qualified as Directory
 import System.Exit qualified as Exit
@@ -31,12 +32,12 @@ installables :: String -> IO [Completion]
 installables literal = case break (== '#') literal of
     (reference, '#' : prefix) -> do
         names <- attributeNames reference
-        pure [Completion (reference <> "#" <> name) True Nothing Nothing | name <- names, prefix `List.isPrefixOf` name]
+        pure [Completion (reference <> "#" <> name) True Nothing Nothing | name <- startingWith prefix id names]
     (prefix, _)
         | isPath prefix -> fmap (\completion -> completion{finished = False}) <$> complete (Proxy @Path) prefix
         | otherwise -> do
             names <- registryNames
-            pure [Completion (name <> "#") False Nothing Nothing | name <- names, prefix `List.isPrefixOf` name]
+            pure [Completion (name <> "#") False Nothing Nothing | name <- startingWith prefix id names]
 
 isPath :: String -> Bool
 isPath reference = any (`List.isPrefixOf` reference) [".", "/", "~"]

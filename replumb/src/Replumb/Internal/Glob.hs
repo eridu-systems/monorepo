@@ -4,10 +4,12 @@ module Replumb.Internal.Glob (
     Token (..),
     alternatives,
     components,
+    ignoringCase,
     matches,
     reachesHidden,
 ) where
 
+import Data.Char (toLower, toUpper)
 import Data.List qualified as List
 
 -- | One element of a pattern's component.
@@ -85,6 +87,15 @@ bracket negated (first : rest) = go [first] rest
     ranges (single : more) = (single, single) : ranges more
     ranges [] = []
 bracket _ [] = Nothing
+
+-- | The components, of which the last matches in any case if it is a pattern.
+ignoringCase :: [Component] -> [Component]
+ignoringCase [Pattern parsed] = [Pattern (map anyCase parsed)]
+  where
+    anyCase (Exactly character) | toLower character /= toUpper character = OneOf False [(cased, cased) | cased <- [toLower character, toUpper character]]
+    anyCase token = token
+ignoringCase (component : rest) = component : ignoringCase rest
+ignoringCase [] = []
 
 -- | Whether a name matches the tokens.
 matches :: [Token] -> String -> Bool
