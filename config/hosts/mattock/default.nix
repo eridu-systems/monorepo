@@ -50,6 +50,7 @@ in
     ../../nixos/builder.nix
     ../../nixos/backup.nix
     ../../nixos/deploy
+    ../../nixos/desktop-first.nix
     ../../nixos/tpm-unlock.nix
     ../../nixos/merkavah-v3/away.nix
     ../../nixos/merkavah-v3/workers
