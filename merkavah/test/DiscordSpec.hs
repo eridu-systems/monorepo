@@ -168,30 +168,27 @@ tests =
             wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@bob look"), ("alice", 1.5, "so many")] @?= []
             wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@bob look"), ("alice", 3, "so many")] @?= ["nammu"]
             wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@enki look"), ("enki", 1.2, "I see"), ("alice", 1.4, "so many")] @?= ["enki"]
-        , testCase "what is said to nobody wakes the agent once its sender has paused, unless a turn has read it" $
+        , testCase "what is said to nobody wakes the agent at once, unless a turn has read it" $
             withLedger \ledger -> do
                 start <- getCurrentTime
                 let after seconds = addUTCTime seconds start
                     write mark = Kushim.transact ledger . Kushim.extend mark
                     mirrored = void . write "nammu/discord"
                     says seconds event = let this = recorded (at' (after seconds) event) in mirrored this >> void (write "nammu" this)
-                    wakes seconds = fmap (.message) <$> Kushim.transact ledger (Discord.pausedFollowUp (10 * 60) "nammu" (after seconds))
+                    wakes seconds = map (.message) <$> Kushim.transact ledger (Discord.followUps (10 * 60) "nammu" (after seconds))
                     asked = now >>= \at -> void (write "nammu" (request at "claude" Low [] 0 []))
                 mirrored (recorded (at' (after 0) (own 1 0)))
                 says 5 (said 2 0 "the barley")
-                wakes 14 >>= (@?= Nothing)
-                mirrored (typed Typing{channel = general.id, by = UserID 1, at = utcToZonedTime utc (after 14)})
-                wakes 16 >>= (@?= Nothing)
+                wakes 5 >>= (@?= [MessageID 2])
                 says 20 (said 3 0 "came")
-                wakes 29 >>= (@?= Nothing)
-                wakes 31 >>= (@?= Just (MessageID 3))
-                wakes 601 >>= (@?= Nothing)
+                wakes 20 >>= (@?= [MessageID 3])
+                wakes 601 >>= (@?= [])
                 asked
-                wakes 31 >>= (@?= Nothing)
+                wakes 20 >>= (@?= [])
                 says 40 (said 4 0 "and wheat")
                 -- it isn't on the agent's branch yet
                 mirrored (recorded (at' (after 41) (said 5 0 "and rye")))
-                wakes 60 >>= (@?= Nothing)
+                wakes 60 >>= (@?= [])
         , testCase "an agent that nobody called is told so, and isn't seen typing" $
             withLedger \ledger -> do
                 time <- getCurrentTime

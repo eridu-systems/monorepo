@@ -8,7 +8,7 @@ module Merkavah.Discord.Internal (
     wakeWhen,
     pausedCall,
     wakeAfterSpeaking,
-    pausedFollowUp,
+    followUps,
     followsOwn,
     mentions,
     names,
@@ -212,22 +212,16 @@ typingAt branch time = do
 reading :: (Monoid a) => Mark -> Transaction RO a -> Transaction RO a
 reading mark query = Kushim.lookup mark >>= foldMap (\end -> Kushim.at end >> query)
 
--- | Has the agent act on what is said to nobody in a channel where it was the last agent to speak, no longer ago than this, once the sender has paused for ten seconds. If a turn that went on anyway has read it by then, none is started.
+-- | Has the agent act on what is said to nobody in a channel where it was the last agent to speak, no longer ago than this. If a turn goes on anyway, that reads it, and none is started.
 wakeAfterSpeaking :: NominalDiffTime -> Mark -> Agent
 wakeAfterSpeaking window branch = Agent \ledger -> forever do
     began <- getCurrentTime
     (end, ()) <- awaitOn ledger branch (guard . not . null <$> followUps window branch began)
-    getCurrentTime >>= Kushim.transact ledger . pausedFollowUp window branch >>= \case
+    getCurrentTime >>= fmap listToMaybe . Kushim.transact ledger . followUps window branch >>= \case
         Just this -> void (appendAfter ledger branch end (Kushim.extend branch (uncalled this) >>= void . Kushim.extend branch . woken))
         Nothing -> threadDelay 500_000
   where
     uncalled this = newEvent "uncalled" [("in", this.channel.name)] "Nobody called you, but you spoke last there before this. Saying nothing is the usual outcome. Speak or react if you have something that the room would miss."
-
--- | A message that is to wake the agent of the branch at the time though it calls nobody, as its sender has paused by then.
-pausedFollowUp :: NominalDiffTime -> Mark -> UTCTime -> Transaction RO (Maybe Event)
-pausedFollowUp window branch time = do
-    isTyping <- typingAt branch time
-    List.find (\this -> time `diffUTCTime` zonedTimeToUTC this.at > 10 && not (any (\person -> isTyping (this.channel.id, person.id)) this.by)) <$> followUps window branch time
 
 -- | The last message of each channel, if no turn has read it or is about to, and it follows the agent's words.
 followUps :: NominalDiffTime -> Mark -> UTCTime -> Transaction RO [Event]
