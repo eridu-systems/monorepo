@@ -38,6 +38,7 @@ tests =
         , HUnit.testCase "an access token that expires is refreshed, each time with the newest refresh token" refreshed
         , HUnit.testCase "a login that can't be refreshed is a 401 that says to sign in" lapsed
         , HUnit.testCase "the reasoning, the words and the calls of an answer go back as they came, with the results and a picture" conversing
+        , HUnit.testCase "a sound is a data URL that says what it is" hearing
         , HUnit.testCase "a call that is said to be running has two outputs, and the wait tool isn't declared" late
         , HUnit.testCase "a model's context window and efforts are what OpenAI says" described
         , HUnit.testCase "a limit that a stream tells before the model has said anything is a 429" limited
@@ -188,6 +189,13 @@ conversing = withOpenAI 3600 [answer [reasoning, message "commentary" "Let me lo
                 , typed "function_call_output" ["call_id" .= ("call_1" :: Text), "output" .= [typed "input_text" ["text" .= ("rain" :: Text)], typed "input_image" ["image_url" .= ("data:image/png;base64,AAAA" :: Text)]]]
                 ]
             )
+
+hearing :: IO ()
+hearing = withOpenAI 3600 [] \openAI -> withPlan openAI \fixture -> do
+    let sound = typed "file" ["source" .= typed "base64" ["media_type" .= ("audio/ogg" :: Text), "data" .= ("T2dn" :: Text)]]
+    (status, _) <- ask fixture (asking [Aeson.object ["role" .= ("user" :: Text), "content" .= [sound]]])
+    status @?= 200
+    replayedInput openAI >>= (@?= [said "developer" "be brief", typed "message" ["role" .= ("user" :: Text), "content" .= [typed "input_audio" ["audio_url" .= ("data:audio/ogg;base64,T2dn" :: Text)]]]])
 
 late :: IO ()
 late = withOpenAI 3600 [] \openAI -> withPlan openAI \fixture -> do

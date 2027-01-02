@@ -88,7 +88,9 @@ input = \case
         | Just (Aeson.String mediaType) <- field "media_type", Just (Aeson.String base64) <- field "data" -> Just (image (dataURL mediaType base64))
       where
         field name = Aeson.KeyMap.lookup name source
-    Messages.FileBlock{mediaType, base64} -> Just (typed "input_file" ["filename" .= ("file" :: Text), "file_data" .= dataURL mediaType base64])
+    Messages.FileBlock{mediaType, base64}
+        | "audio/" `Text.isPrefixOf` mediaType -> Just (typed "input_audio" ["audio_url" .= dataURL mediaType base64])
+        | otherwise -> Just (typed "input_file" ["filename" .= ("file" :: Text), "file_data" .= dataURL mediaType base64])
     _ -> Nothing
   where
     image url = typed "input_image" ["image_url" .= url]
