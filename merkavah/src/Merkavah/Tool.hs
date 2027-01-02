@@ -1,9 +1,11 @@
 -- | The one tool that an agent's model has.
 module Merkavah.Tool (Tool (..), Calls (..), Answer (..), unanswered, openCalls, answering) where
 
-import Control.Concurrent.Async (link, race, withAsync)
+import Control.Concurrent.Async (link, race)
+import Control.Concurrent.Async.Warden (spawn, withWarden)
 import Control.Monad (guard, void, when)
 import Data.Aeson (Value)
+import Data.Foldable (for_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
@@ -62,7 +64,7 @@ idOf = fromMaybe "" . known ".id"
 --
 -- A call is run once: for one that was running when the agent stopped the tool is asked, and if it has lost it, that is the result.
 answering :: Tool -> Mark -> Agent
-answering tool@Tool{opened} branch = Agent \ledger -> opened ledger branch \calls -> do
+answering tool@Tool{opened} branch = Agent \ledger -> opened ledger branch \calls -> withWarden \warden -> do
     let mark = readerMark branch "tool"
         attend ref callID action = either (const (failure "It was stopped.")) id <$> race (stopped ref) action >>= append ref callID >>= calls.forget ref
         stopped ref = awaitOn ledger branch (guard . not . null <$> Kushim.query (Kushim.links ".call" ref <> ofKind ".stop"))
@@ -75,21 +77,22 @@ answering tool@Tool{opened} branch = Agent \ledger -> opened ledger branch \call
                     it <- Kushim.extend branch (result ref callID at late answer.failed answer.fields answer.output)
                     it <$ when late (void (Kushim.extend branch (woken it)))
             maybe (append ref callID answer) pure appended
-        beside action rest = withAsync action \attending -> link attending >> rest
+        -- a thread that has ended is let go of, as an agent makes thousands of calls and a stack is 32 kB
+        beside action = spawn warden action >>= link
     start <- maybe (beginning ledger branch) (pure . Just) =<< Kushim.transact ledger (Kushim.lookup mark)
     -- those up to the mark were begun by an earlier run
     begun <- Kushim.transact ledger (foldMap (\ref -> Kushim.at ref >> openCalls) start)
     current <- onBranch ledger branch openCalls
-    let earlier = [attend ref callID (fromMaybe lost <$> calls.resume ref) | (ref, callID) <- Map.toList (Map.intersection current begun)]
-    flip (foldr beside) earlier $ withStream (Kushim.followAfter ledger branch start (ofKind "call")) \stream ->
+    mapM_ beside [attend ref callID (fromMaybe lost <$> calls.resume ref) | (ref, callID) <- Map.toList (Map.intersection current begun)]
+    withStream (Kushim.followAfter ledger branch start (ofKind "call")) \stream ->
         let next =
-                stream.next >>= mapM_ \entry -> case callIn entry <* linked ".request" entry of
-                    Just Call{callID = CallID callID, tool = name, arguments} -> do
+                stream.next >>= mapM_ \entry -> do
+                    -- one that no request here had for an answer came with an imported past, where it was run
+                    for_ (callIn entry <* linked ".request" entry) \Call{callID = CallID callID, tool = name, arguments} -> do
                         -- what is marked is never run again
                         Kushim.transact ledger (Kushim.mark mark entry.ref)
-                        attend entry.ref callID (ran calls name entry.ref arguments) `beside` next
-                    -- one that no request here had for an answer came with an imported past, where it was run
-                    Nothing -> next
+                        beside (attend entry.ref callID (ran calls name entry.ref arguments))
+                    next
          in next
   where
     ran calls name ref arguments

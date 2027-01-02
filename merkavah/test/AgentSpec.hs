@@ -1,7 +1,7 @@
 -- | Agents on a ledger, with a fake model.
 module AgentSpec (tests) where
 
-import Control.Concurrent (threadDelay)
+import Control.Concurrent (mkWeakThreadId, myThreadId, threadDelay)
 import Control.Concurrent.Async (withAsync)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, readMVar, takeMVar)
 import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO, writeTVar)
@@ -56,6 +56,8 @@ import Replumb.Client (Snapshot (..))
 import Replumb.Client qualified as Replumb
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
+import System.Mem (performMajorGC)
+import System.Mem.Weak (deRefWeak)
 import System.Process (callProcess)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
@@ -422,6 +424,18 @@ tests =
                         ended ledger "nammu" 2
                         requests <- seen
                         assertBool "the model isn't told" ("It was stopped." `Text.isInfixOf` shown (concatMap conversationOf requests))
+        , testCase "nothing is left of the thread of a call that was answered" $
+            withLedger \ledger -> do
+                replies <- answers [Stream (stream [calling "a" "launch"]), Stream (stream [saying "Done."])]
+                withReplies replies \url _ -> do
+                    answered' <- newEmptyMVar
+                    let chosen = small url
+                        tool = Tool.Tool{name = "haskell", description = "Runs code.", schema = Aeson.object ["type" .= ("object" :: Text)], whileRunning = \_ -> "", opened = \_ _ use -> use Tool.Calls{run = \_ _ -> pure (Tool.Answer False [] ""), resume = \_ -> pure Nothing, forget = \_ _ -> myThreadId >>= mkWeakThreadId >>= putMVar answered'}}
+                        gone thread = performMajorGC >> deRefWeak thread >>= mapM_ (\_ -> threadDelay 100_000 >> gone thread)
+                    running ledger (prompt [("prompt", "You are Nammu.")] <> conversation chosen tool (prompted (Folding.past chosen))) do
+                        tell ledger "nammu" "ninshubur" "Launch it."
+                        ended ledger "nammu" 2
+                        takeMVar answered' >>= within . gone
         , testCase "a fork goes on from where it began, beside the original, until it is ended" $
             withLedger \ledger -> withReplies (\sent -> pure (Stream (stream [saying (if "count" `Text.isInfixOf` shown (conversationOf sent) then "Three." else "Hello.")]))) \url seen ->
                 running ledger (withForks (nammu url (\_ -> pure ""))) do
