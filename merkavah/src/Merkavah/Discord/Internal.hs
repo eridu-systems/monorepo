@@ -163,13 +163,15 @@ pastOf window own this = do
     within <- recent window own this
     let start = maybe own fst (listToMaybe within)
         ChannelID thread = this.channel.id
-        -- Discord begins the thread with an empty answer to the message that it is on, which has the thread's id
-        isOpening event = case event.what of
-            Said{answers = Just answered} -> answered.message == MessageID thread
-            _ -> False
     older <- Kushim.query (Kushim.newest 2 (Kushim.upTo start <> sayingsIn this.channel.name))
     beginning' <- if isJust this.channel.within then Kushim.query (aboutMessage (MessageID thread)) else pure []
     pure (filter (\event -> isSaid event && isOwn event) (map snd (Haskcord.happened beginning')) <> filter (not . isOpening) ([event | (ref, event) <- Haskcord.happened older, ref /= start] <> map snd within))
+
+-- | Whether it is the empty answer with which Discord begins a thread, to the message that the thread is on, which has the thread's id.
+isOpening :: Event -> Bool
+isOpening event = case (event.what, event.channel.id) of
+    (Said{answers = Just answered}, ChannelID thread) -> answered.message == MessageID thread
+    _ -> False
 
 -- | What the agent gets when something happens, itself and what it hasn't seen from before, oldest first, as 'Listening.passedOn' has it. Of reactions it gets those to its own messages.
 passedOn :: NominalDiffTime -> (Event -> Bool) -> [Event] -> Event -> [Event]
@@ -223,8 +225,11 @@ wakeAfterSpeaking _ = wakeOnNext
 isNext :: [Event] -> Event -> Bool
 isNext past this =
     any isOwn (List.find isSaid past) && not (isOwn this) && case this.what of
-        Said{answers, pings, addressed} -> not (addressed || isJust answers || pings)
+        Said{answers, pings, addressed} -> not (addressed || pings || maybe False isOthers answers || isOpening this)
         _ -> False
+  where
+    -- who answers themselves goes on talking, and who answers the agent without a ping talks to it
+    isOthers answered = not (isYou answered.by) && fmap (.id) answered.by /= fmap (.id) this.by
 
 -- | The last call of each who called the agent in a channel, if it hasn't acted on that and no request has all that they said there since.
 waiting :: (Event -> Bool) -> Transaction RO [Ref]

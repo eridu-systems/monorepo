@@ -154,6 +154,12 @@ tests =
             wakes [("nammu", 0, "nine sacks"), ("enki", 1, "ten"), ("alice", 2, "good")] @?= ["enki"]
             wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@bob look")] @?= []
             wakes [("alice", 0, "good")] @?= []
+        , testCase "an answer to the agent or to oneself is next after the agent's words, and one to somebody else isn't" do
+            let alice = person "alice" Human
+                answering whose = case said 2 1 "good" of
+                    event@Event{what = Said{..}} -> event{what = Said{answers = Just Answered{message = MessageID 9, by = Just whose, text = Nothing}, ..}}
+                    event -> event
+            [Discord.isNext [own 1 0] (answering whose) | whose <- [alice, person "nammu" You, Person{id = UserID 2, name = "bob", who = Human}]] @?= [True, True, False]
         , testCase "the next message wakes the agent a day after its words, and what comes after that is only copied" $
             withLedger \ledger -> do
                 let day = 24 * 60
