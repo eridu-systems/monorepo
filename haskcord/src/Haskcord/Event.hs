@@ -4,7 +4,6 @@
 module Haskcord.Event (
     Event (..),
     Action (..),
-    Ping (..),
     Channel (..),
     Person (..),
     Who (..),
@@ -57,17 +56,13 @@ data Event = Event
     }
     deriving (Show)
 
--- | @\@alice@, or @.\@alice@, which she is to read some time.
-data Ping = Loud | Quiet
-    deriving (Eq, Show)
-
 data Action
     = Said
         { text :: Text
         -- ^ As a person sees it: mentions by name, and what isn't text in brackets. After it are its files, each in a line: as 'showing' has it, or in brackets if it is too large to keep.
         , answers :: Maybe Answered
         , forwarded :: Bool
-        , pings :: Maybe Ping
+        , pings :: Bool
         -- ^ Whether it is addressed to the account: a direct message, a mention of it or of a role it has, or a reply to it that pings. A bot's reply always does.
         , addressed :: Bool
         -- ^ Whether it mentions a person or a role.
@@ -122,7 +117,7 @@ recorded event = Kushim.Event{kind = "discord", header = Map.fromList (("in", ev
     (done, body) = case event.what of
         Said{text, answers, forwarded, pings, addressed, attachments} ->
             ( [("forwarded", "yes") | forwarded]
-                <> [(".pings", if ping == Loud then "yes" else "quiet") | Just ping <- [pings]]
+                <> [(".pings", "yes") | pings]
                 <> [(".addressed", "yes") | addressed]
                 <> [(".files", Text.unlines [snowflakeText file.id <> " " <> file.name | file <- attachments]) | not (null attachments)]
                 <> foldMap answering answers
@@ -151,7 +146,7 @@ happening event
         message <- MessageID <$> number ".message"
         at <- timeOf event.header
         what <- case known "did" of
-            Nothing -> Just Said{text = event.text, answers, forwarded = has "forwarded", pings = (\ping -> if ping == "quiet" then Quiet else Loud) <$> known ".pings", addressed = has ".addressed", attachments}
+            Nothing -> Just Said{text = event.text, answers, forwarded = has "forwarded", pings = known ".pings" == Just "yes", addressed = has ".addressed", attachments}
             Just "edited" -> Just Edited{text = event.text}
             Just "deleted" -> Just Deleted
             Just "reacted" -> Just Reacted{emoji = fromMaybe "?" (known ".emoji"), to = person ".to" ".to"}

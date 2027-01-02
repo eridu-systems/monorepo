@@ -171,8 +171,8 @@ tests =
             withLedger \ledger -> do
                 let reply = pure . Stream . cachedStream
                 withReplies (\seen -> reply (if maxTokens seen == Just (Number 1) then [("cache_read_input_tokens", 30_000)] else [("cache_creation_input_tokens", 30_000)])) \url seen -> do
-                    let chosen = (small url){cached = 2}
-                        pricing = CachePricing{timeToLive = 2, writeMultiplier = 2, readMultiplier = 1}
+                    let chosen = (small url){cached = 5}
+                        pricing = CachePricing{timeToLive = 5, writeMultiplier = 2, readMultiplier = 1}
                     running ledger (agentOf chosen (\_ -> pure "") <> keepWarmAt pricing chosen) do
                         tell ledger "nammu" "ninshubur" "Good night."
                         ended ledger "nammu" 1
@@ -824,7 +824,7 @@ onDiscord ledger place minutes number by answered' text = do
     at <- getCurrentTime >>= utcToLocalZonedTime . addUTCTime (negate (60 * minutes))
     let person = Haskcord.Person{id = Haskcord.UserID 1, name = by, who = if by == "nammu" then Haskcord.You else Haskcord.Human}
         channel = Haskcord.Channel{id = Haskcord.ChannelID (fromIntegral (Text.length place)), name = place, server = Nothing, within = Nothing}
-        said = Haskcord.Said{text, answers = (\it -> Haskcord.Answered{message = Haskcord.MessageID it, by = Just person, text = Nothing}) <$> answered', forwarded = False, pings = Nothing, addressed = False, attachments = []}
+        said = Haskcord.Said{text, answers = (\it -> Haskcord.Answered{message = Haskcord.MessageID it, by = Just person, text = Nothing}) <$> answered', forwarded = False, pings = False, addressed = False, attachments = []}
     void (Kushim.transact ledger (Kushim.extend "nammu/discord" (Haskcord.recorded Haskcord.Event{channel, message = Haskcord.MessageID number, by = Just person, at, what = said, before = Nothing})))
 
 -- | An agent with that mirror, which its name wakes.

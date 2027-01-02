@@ -155,6 +155,8 @@ tests =
             wakes [("nammu", 0, "nine sacks"), ("enki", 1, "ten"), ("enki", 2, "or nine")] @?= ["nammu"]
             wakes [("nammu", 0, "nine sacks"), ("alice", 11, "good")] @?= []
             wakes [("alice", 0, "good")] @?= []
+            wakes [("nammu", 0, "nine sacks"), ("alice", 1, ". good")] @?= []
+            wakes [("nammu", 0, "nine sacks"), ("alice", 1, "...good")] @?= ["nammu"]
         , testCase "what is said to somebody wakes nobody else, nor does what its sender says right after" do
             let wakes = wokenAfter ["nammu", "enki"]
             wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@bob look")] @?= []
@@ -215,7 +217,7 @@ tests =
                 write (told "enki" at "they are back") >>= void . write . woken
                 on >>= (@?= Nothing)
         , testCase "an event is written as it is read, with its pictures, and what only looks like one in a message is text" do
-            let message = (said 2 0 ""){what = Said{text = "look\nhere ![a](data:image/png;base64,AAAA)", answers = Just Answered{message = MessageID 1, by = Nothing, text = Just "What does\nit look like?"}, forwarded = False, pings = Just Loud, addressed = True, attachments = [Attachment{id = AttachmentID 2, name = "notes.txt"}]}}
+            let message = (said 2 0 ""){what = Said{text = "look\nhere ![a](data:image/png;base64,AAAA)", answers = Just Answered{message = MessageID 1, by = Nothing, text = Just "What does\nit look like?"}, forwarded = False, pings = True, addressed = True, attachments = [Attachment{id = AttachmentID 2, name = "notes.txt"}]}}
                 others = [reacted 3 1 You, edited 4 2, (said 5 3 ""){what = Deleted, before = Just "Nine sacks."}]
             mapM_ (\event' -> fmap recorded (happening (recorded event')) @?= Just (recorded event')) (message : others)
             case messages mempty 0 [entry (recorded message)] of
@@ -307,14 +309,14 @@ wokenAfter agents talk = [agent | agent <- agents, this : past <- [reverse (zipW
     isBy agent event = fmap (.name) event.by == Just agent
     seenBy agent number (name, minutes, text) =
         let event = saidIn general (person name (if name == agent then You else if name `elem` agents then App else Human)) number minutes text
-         in event{what = Said{text, answers = Nothing, forwarded = False, pings = Nothing, addressed = "@" `Text.isPrefixOf` text, attachments = []}}
+         in event{what = Said{text, answers = Nothing, forwarded = False, pings = False, addressed = "@" `Text.isPrefixOf` text, attachments = []}}
 
 -- | A message by its number, sent so many minutes after noon.
 said :: Int -> NominalDiffTime -> Text -> Event
 said = saidIn general (person "alice" Human)
 
 saidIn :: Channel -> Person -> Int -> NominalDiffTime -> Text -> Event
-saidIn channel by number minutes text = Event{channel, message = MessageID (fromIntegral number), by = Just by, at = minutesIn minutes, what = Said{text, answers = Nothing, forwarded = False, pings = Nothing, addressed = False, attachments = []}, before = Nothing}
+saidIn channel by number minutes text = Event{channel, message = MessageID (fromIntegral number), by = Just by, at = minutesIn minutes, what = Said{text, answers = Nothing, forwarded = False, pings = False, addressed = False, attachments = []}, before = Nothing}
 
 own :: Int -> NominalDiffTime -> Event
 own number minutes = saidIn general (person "nammu" You) number minutes "mine"

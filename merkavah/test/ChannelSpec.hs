@@ -58,7 +58,7 @@ tests = testCase "on a served ledger one is answered and hears reactions, which 
                 [(known "in" entry, known "by" entry, known "answers" entry, entry.event.text) | entry <- reactions] @?= [(Just "board/general", Just "Enki", Just "@Nammu, nine sacks?", "🐐"), (Just "board/general", Just "Ada", Just "It was ten, says @Nammu.", "👍")]
                 newest >>= (@?= answer)
                 length <$> of' ledger "nammu" (ofKind ".woken") >>= (@?= 1)
-                says "Ada" "@Enki counts them, .@Nammu."
+                says "Ada" ".@Nammu Enki counts them."
                 hearing ledger "heard" 5
                 threadDelay 500_000
                 length <$> of' ledger "nammu" (ofKind ".woken") >>= (@?= 1)

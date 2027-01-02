@@ -46,7 +46,7 @@ import Data.Text qualified as Text
 import Data.Time (Day (ModifiedJulianDay), NominalDiffTime, UTCTime (..), diffUTCTime)
 import Facetious (ConnectionFailure)
 import Haskcord qualified
-import Kushim (Body (Text), Entry (..), Event (..), Ledger, Mark (..), Mode (RO, RW), Ref, SQLData (..), Transaction, Where (..), ofKind, written)
+import Kushim (Entry (..), Event (..), Ledger, Mark (..), Mode (RO, RW), Ref, SQLData (..), Transaction, Where (..), ofKind, written)
 import Kushim qualified
 import Kushim.Stream (Source (..), Stream (..), withStream)
 import Merkavah.Agent hiding (wakeWhen)
@@ -58,7 +58,7 @@ import Merkavah.Moment (Moment, instant, now, sleep)
 import Merkavah.Pointing (carried, missing, nowhere, pointed)
 import Merkavah.Run (withOwnLedger)
 import Merkavah.Viewing (viewed)
-import Merkavah.Word (has, mayHave, word)
+import Merkavah.Word (has, isDeferred, mayHave, word)
 import System.IO (hPutStrLn, stderr)
 
 -- | A ledger that somebody serves, by their name in the user's file of known servers. It is connected to when it is used.
@@ -214,13 +214,9 @@ mentions name entry = or [not (Text.any isAlphaNum (Text.take 1 after)) | (_, ca
 isIn :: Served -> Mark -> Entry -> Bool
 isIn served channel entry = known "in" entry == Just (address served channel)
 
--- | Has the agent act at once on each message that calls it, but not for @.\@alice@.
+-- | Has the agent act at once on each message that calls it, but for one that begins with a dot.
 wakeWhen :: (Entry -> Bool) -> Mark -> Agent
-wakeWhen calls = Agent.wakeWhen "heard" (calls . loud)
-  where
-    loud entry = case entry.event of
-        Event{kind, header, body = Text text} -> entry{Kushim.event = Event{kind, header, body = Text (foldr (\before -> Text.replace (before <> ".@") before) (" " <> text) [" ", "\n"])}}
-        _ -> entry
+wakeWhen calls = Agent.wakeWhen "heard" (\entry -> calls entry && not (isDeferred entry.event.text))
 
 -- | Says the text, which is Markdown, in the channel, as the agent on the branch. The files that it shows are in the agent's ledger. A name after an @\@@ addresses its owner.
 say :: Ledger -> Mark -> Served -> Mark -> Text -> IO ()

@@ -20,7 +20,7 @@ import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Read qualified as Text.Read
-import Haskcord.Event (Action (..), Answered (..), Person (..), Ping (..), Who (..))
+import Haskcord.Event (Action (..), Answered (..), Person (..), Who (..))
 import Haskcord.Event qualified as Event
 import Haskcord.Internal.Object
 import Haskcord.Internal.Text
@@ -70,7 +70,7 @@ isOwn scene user = Just user == ((.id) <$> scene.self)
 
 -- | Who sent the message, and what it says, given whether it mentions a role of the bot's and its attachments, each with its line. A forward says what the forwarded message does.
 said :: Scene -> Bool -> Maybe GuildID -> [(Event.Attachment, Text)] -> MessageObject -> (Person, Action)
-said scene pingsRole server attachments message = (author, Said{text = Text.intercalate "\n" (filter (not . Text.null) (words' : notes <> map snd attachments)), answers, forwarded = isJust forward, pings = if pinged then Just (if quietly then Quiet else Loud) else Nothing, addressed = not (null message.mentions && null message.mentionRoles), attachments = map fst attachments})
+said scene pingsRole server attachments message = (author, Said{text = Text.intercalate "\n" (filter (not . Text.null) (words' : notes <> map snd attachments)), answers, forwarded = isJust forward, pings, addressed = not (null message.mentions && null message.mentionRoles), attachments = map fst attachments})
   where
     author = authorOf scene server message
     forward = case (message.messageReference, message.messageSnapshots) of
@@ -79,7 +79,7 @@ said scene pingsRole server attachments message = (author, Said{text = Text.inte
     answers = case message.messageReference of
         Just MessageReference{messageID = Just answered} | not (isJust forward) -> Just Answered{message = answered, by = authorOf scene server <$> message.referencedMessage, text = (\referenced -> readableIn scene server referenced.mentions referenced.content) <$> message.referencedMessage}
         _ -> Nothing
-    pinged =
+    pings =
         author.who /= You
             && ( server == Nothing
                     || any (isOwn scene . (.id)) message.mentions
@@ -87,9 +87,6 @@ said scene pingsRole server attachments message = (author, Said{text = Text.inte
                     || (author.who /= Human && maybe False (isOwn scene . (.author.id)) message.referencedMessage)
                     || pingsRole
                )
-    quietly = not (null own) && all ((`elem` [".", " .", "\n."]) . Text.takeEnd 2) own
-    own = [before | mark <- ownMarks, (before, _) <- Text.breakOnAll mark message.content]
-    ownMarks = concat [["<@" <> snowflakeText user.id <> ">", "<@!" <> snowflakeText user.id <> ">"] | Just user <- [scene.self]] <> ["<@&" <> snowflakeText role <> ">" | Just guild <- [server], role <- Map.findWithDefault [] guild scene.ownRoles]
     (content, mentions, embeds, stickers) = case forward of
         Just snapshot -> (snapshot.forwardedContent, snapshot.forwardedMentions, snapshot.forwardedEmbeds, snapshot.forwardedStickerItems)
         Nothing -> (message.content, message.mentions, message.embeds, message.stickerItems)

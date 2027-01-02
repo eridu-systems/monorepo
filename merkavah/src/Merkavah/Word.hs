@@ -1,5 +1,5 @@
 -- | The short names that events have where people and models read them.
-module Merkavah.Word (word, has, mayHave, isWordIn, isNamedIn) where
+module Merkavah.Word (word, isDeferred, has, mayHave, isWordIn, isNamedIn) where
 
 import Data.Bits (shiftR)
 import Data.Char (isAlphaNum, isAscii)
@@ -13,6 +13,10 @@ has :: Text -> Text -> Bool
 has words' text = plain words' `Text.isInfixOf` plain text
   where
     plain = Text.toCaseFold . Text.unwords . Text.words
+
+-- | Whether a message can wait until whoever hears it is awake anyway: it begins with a dot, but not with "...".
+isDeferred :: Text -> Bool
+isDeferred text = Text.length (Text.takeWhile (== '.') (Text.stripStart text)) == 1
 
 -- | The events that 'has' may find the words in, which SQLite finds faster.
 mayHave :: Text -> Where

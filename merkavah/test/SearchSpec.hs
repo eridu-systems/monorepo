@@ -10,7 +10,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (LocalTime (..), TimeOfDay (..), ZonedTime (..), fromGregorian, utc)
 import Goat
-import Haskcord (Action (..), Channel (..), ChannelID (..), Event (..), MessageID (..), Person (..), Ping (..), UserID (..), Who (..), recorded, showing)
+import Haskcord (Action (..), Channel (..), ChannelID (..), Event (..), MessageID (..), Person (..), UserID (..), Who (..), recorded, showing)
 import Kushim (Ledger, Mark, Ref (..))
 import Kushim qualified
 import Merkavah.Discord.Name (nameOf)
@@ -44,7 +44,7 @@ tests =
             let message = MessageID 7
                 happening what = recorded Event{channel = Channel{id = ChannelID 1, name = "#general", server = Nothing, within = Nothing}, message, by = Just Person{id = UserID 1, name = "alice", who = Human}, at = let Moment at = day 1 in at, what, before = Nothing}
             Kushim.transact ledger do
-                _ <- Kushim.extend "nammu" (happening Said{text = "the rye", answers = Nothing, forwarded = False, pings = Just Loud, addressed = True, attachments = []})
+                _ <- Kushim.extend "nammu" (happening Said{text = "the rye", answers = Nothing, forwarded = False, pings = True, addressed = True, attachments = []})
                 void (Kushim.extend "nammu" (happening Reacted{emoji = "👍", to = Nothing}))
             [hit] <- search (meOn ledger "nammu") "by=alice in=#general rye"
             (.event) <$> around (meOn ledger "nammu") (word (nameOf message)) >>= (@?= hit{excerpt = "the rye"})

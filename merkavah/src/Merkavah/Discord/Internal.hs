@@ -51,7 +51,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, getCurrentTime, utcToZonedTime, zonedTimeToUTC, zonedTimeZone)
-import Haskcord (Account (..), Action (..), Answered (..), Attachment (..), Channel (..), Event (..), Failure (TokenUnreadable), MessageID (..), Person (..), Ping (..), Upload (..), Who (Human, You), account)
+import Haskcord (Account (..), Action (..), Answered (..), Attachment (..), Channel (..), Event (..), Failure (TokenUnreadable), MessageID (..), Person (..), Upload (..), Who (Human, You), account)
 import Haskcord qualified
 import Kushim (Entry (..), Ledger, Mark (..), Mode (RO), Ref (..), Transaction, Where (..), ofKind)
 import Kushim qualified
@@ -67,7 +67,7 @@ import Merkavah.Listening qualified as Listening
 import Merkavah.Projection (lastRequest)
 import Merkavah.Standing (Doing (Working), Standing (..), standing)
 import Merkavah.Viewing (viewed)
-import Merkavah.Word (has, isWordIn, mayHave, word)
+import Merkavah.Word (has, isDeferred, isWordIn, mayHave, word)
 import System.Directory (XdgDirectory (XdgCache), createDirectoryIfMissing, getXdgDirectory, makeAbsolute)
 import System.FilePath (takeFileName, (</>))
 import System.IO (hPutStrLn, stderr)
@@ -137,7 +137,7 @@ passing window calls branch = Agent \ledger -> do
                     _ -> pure []
         _ -> pure []
     asQuoted event Answered{message, by, text = quoted} =
-        quoted <&> \text -> Event{channel = event.channel, message, by, at = utcToZonedTime (zonedTimeZone event.at) (Haskcord.sentAt message), what = Said{text, answers = Nothing, forwarded = False, pings = Nothing, addressed = False, attachments = []}, before = Nothing}
+        quoted <&> \text -> Event{channel = event.channel, message, by, at = utcToZonedTime (zonedTimeZone event.at) (Haskcord.sentAt message), what = Said{text, answers = Nothing, forwarded = False, pings = False, addressed = False, attachments = []}, before = Nothing}
     wasShown ledger message = not . null <$> onBranch ledger branch (Kushim.query (Kushim.newest 1 (aboutMessage message)))
 
 -- | What happened to the message.
@@ -182,16 +182,18 @@ isYou = maybe False ((== You) . (.who))
 isWithin :: NominalDiffTime -> Event -> Event -> Bool
 isWithin window earlier later = zonedTimeToUTC later.at `diffUTCTime` zonedTimeToUTC earlier.at < window
 
--- | Has the agent act at once on what calls it. What comes while it does is read along with the next of its turn. @.\@alice@ starts none.
+-- | Has the agent act at once on what calls it. What comes while it does is read along with the next of its turn. A message that begins with a dot starts none.
 wakeWhen :: (Event -> Bool) -> Mark -> Agent
 wakeWhen called branch = Agent \ledger -> forever do
     (end, call) <- awaitOn ledger branch (listToMaybe <$> waiting calls)
     void (appendAfter ledger branch end (void (Kushim.extend branch (woken call))))
   where
-    calls event = called event && not (isQuiet event.what)
-    isQuiet = \case
-        Said{pings} -> pings == Just Quiet
-        _ -> False
+    calls event = called event && not (canWait event)
+
+canWait :: Event -> Bool
+canWait event = case event.what of
+    Said{text} -> isDeferred text
+    _ -> False
 
 reading :: (Monoid a) => Mark -> Transaction RO a -> Transaction RO a
 reading mark query = Kushim.lookup mark >>= foldMap (\end -> Kushim.at end >> query)
@@ -222,13 +224,13 @@ followUps window branch time = do
 
 -- | Whether the message and those that its sender sent just before it are to nobody, and the last other agent to speak before them was this one, no longer than the window before the time. The past is what happened in the channel, oldest first.
 followsOwn :: NominalDiffTime -> UTCTime -> [Event] -> Event -> Bool
-followsOwn window time past this = any (\one -> isOwn one && time `diffUTCTime` zonedTimeToUTC one.at < window) (listToMaybe earlier) && not (any isToSomebody burst)
+followsOwn window time past this = not (canWait this) && any (\one -> isOwn one && time `diffUTCTime` zonedTimeToUTC one.at < window) (listToMaybe earlier) && not (any isToSomebody burst)
   where
     (since, earlier) = break (\one -> one.by /= this.by && ((.who) <$> one.by) /= Just Human) (reverse (filter isSaid past))
     same = filter ((== this.by) . (.by)) since
     burst = this : map fst (takeWhile (uncurry (isWithin 60)) (zip same (this : same)))
     isToSomebody one = case one.what of
-        Said{answers, pings, addressed} -> addressed || isJust answers || isJust pings
+        Said{answers, pings, addressed} -> addressed || isJust answers || pings
         _ -> False
 
 -- | The last call of each who called the agent in a channel, if it hasn't acted on that and no request has all that they said there since.
@@ -254,7 +256,7 @@ waiting calls = do
 -- | Whether it is a message that is addressed to the agent: a direct message, a mention of it or of a role it has, or a reply to it that pings.
 mentions :: Event -> Bool
 mentions event = case event.what of
-    Said{pings} -> isJust pings
+    Said{pings} -> pings
     _ -> False
 
 -- | Whether it is a message with the name in it, as a word.

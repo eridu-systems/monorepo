@@ -35,18 +35,14 @@ tests =
                 void (sendAs fake bob plans "<@&320> hi")
                 dm <- dmChannelOf fake alice.id
                 void (sendAs fake alice dm "psst")
-                void (sendAs fake alice general "<@202> go, .<@100> knows")
-                void (sendAs fake alice general "wait...<@100>")
-                events <- heard ledger 6
+                events <- heard ledger 4
                 map line events
                     @?= [ "#general Ali: hello @Robert, see #random and @others"
                         , "#general Ali! @agent hi"
                         , "#plans in #general Robert! @helpers hi"
                         , "@alice alice! psst"
-                        , "#general Ali. @Robert go, .@agent knows"
-                        , "#general Ali! wait...@agent"
                         ]
-                [addressed | Event{what = Said{addressed}} <- events] @?= [True, True, True, False, True, True]
+                [addressed | Event{what = Said{addressed}} <- events] @?= [True, True, True, False]
         , testCase "a reply says whose message it answers, and pings unless a person turned that off" $
             withMirror \fake ledger account -> do
                 void (say account "#general" "mine" [])
@@ -252,7 +248,7 @@ heard ledger count = do
 line :: Event -> Text
 line event =
     Text.unwords ([event.channel.name] <> ["in " <> place | Just place <- [event.channel.within]] <> [person someone | Just someone <- [event.by]]) <> case event.what of
-        Said{text, pings} -> maybe ": " (\ping -> if ping == Loud then "! " else ". ") pings <> text
+        Said{text, pings} -> (if pings then "! " else ": ") <> text
         Edited{text} -> " edited: " <> text
         Deleted -> " deleted"
         Reacted{emoji, to} -> " reacted " <> emoji <> foldMap ((" to " <>) . (.name)) to
