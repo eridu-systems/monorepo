@@ -50,7 +50,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Time (NominalDiffTime, diffUTCTime, utcToZonedTime, zonedTimeToUTC, zonedTimeZone)
-import Haskcord (Account (..), Action (..), Answered (..), Attachment (..), Channel (..), ChannelID (..), Event (..), Failure (TokenUnreadable), MessageID (..), Person (..), Upload (..), Who (Human, You), account)
+import Haskcord (Account (..), Action (..), Answered (..), Attachment (..), Channel (..), ChannelID (..), Event (..), Failure (TokenUnreadable), MessageID (..), Person (..), Upload (..), Who (You), account)
 import Haskcord qualified
 import Kushim (Entry (..), Ledger, Mark (..), Mode (RO), Ref (..), Transaction, Where (..), ofKind)
 import Kushim qualified
@@ -157,7 +157,7 @@ recent window own this = Kushim.at own >> pagesTo own
             _ -> pure (inChannel within)
     inChannel = filter ((== this.channel.id) . (.channel.id) . snd)
 
--- | What is 'recent', and before it what agents said last there, or what the agent said that the thread is on.
+-- | What is 'recent', and before it what was said last there, or what the agent said that the thread is on.
 pastOf :: NominalDiffTime -> Ref -> Event -> Transaction RO [Event]
 pastOf window own this = do
     within <- recent window own this
@@ -167,9 +167,9 @@ pastOf window own this = do
         isOpening event = case event.what of
             Said{answers = Just answered} -> answered.message == MessageID thread
             _ -> False
-    agents <- Kushim.query (Kushim.newest 2 (Kushim.upTo start <> sayingsIn this.channel.name <> Where "header ->> '$.\".by-who\"' <> 'Human'" []))
+    older <- Kushim.query (Kushim.newest 2 (Kushim.upTo start <> sayingsIn this.channel.name))
     beginning' <- if isJust this.channel.within then Kushim.query (aboutMessage (MessageID thread)) else pure []
-    pure (filter (\event -> isSaid event && isOwn event) (map snd (Haskcord.happened beginning')) <> filter (not . isOpening) ([event | (ref, event) <- Haskcord.happened agents, ref /= start] <> map snd within))
+    pure (filter (\event -> isSaid event && isOwn event) (map snd (Haskcord.happened beginning')) <> filter (not . isOpening) ([event | (ref, event) <- Haskcord.happened older, ref /= start] <> map snd within))
 
 -- | What the agent gets when something happens, itself and what it hasn't seen from before, oldest first, as 'Listening.passedOn' has it. Of reactions it gets those to its own messages.
 passedOn :: NominalDiffTime -> (Event -> Bool) -> [Event] -> Event -> [Event]
@@ -211,7 +211,7 @@ canWait event = case event.what of
     Said{text} -> isDeferred text
     _ -> False
 
--- | Has the agent act on the next message after its own words in a channel, or in a thread on them, that is to nobody. People between them don't count.
+-- | Has the agent act on the next message after its own words in a channel, or in a thread on them, that is to nobody.
 wakeOnNext :: Mark -> Agent
 wakeOnNext = Listening.wakeOnNext "discord"
 
@@ -219,16 +219,11 @@ wakeOnNext = Listening.wakeOnNext "discord"
 wakeAfterSpeaking :: NominalDiffTime -> Mark -> Agent
 wakeAfterSpeaking _ = wakeOnNext
 
--- | Whether the message and those that its sender sent just before it are to nobody, and the last other agent to speak before them was this one. The past is what happened in the channel, newest first.
+-- | Whether the message is to nobody and comes right after the agent's own words. The past is what happened in the channel, newest first.
 isNext :: [Event] -> Event -> Bool
-isNext past this = isSaid this && not (isOwn this) && any isOwn (listToMaybe earlier) && not (any isToSomebody burst)
-  where
-    (since, earlier) = break (\one -> one.by /= this.by && ((.who) <$> one.by) /= Just Human) (filter isSaid past)
-    same = filter ((== this.by) . (.by)) since
-    burst = this : map fst (takeWhile (uncurry (isWithin 60)) (zip same (this : same)))
-    isToSomebody one = case one.what of
-        Said{answers, pings, addressed} -> addressed || isJust answers || pings
-        _ -> False
+isNext past this = any isOwn (List.find isSaid past) && not (isOwn this) && case this.what of
+    Said{answers, pings, addressed} -> not (addressed || isJust answers || pings)
+    _ -> False
 
 -- | The last call of each who called the agent in a channel, if it hasn't acted on that and no request has all that they said there since.
 waiting :: (Event -> Bool) -> Transaction RO [Ref]

@@ -145,50 +145,40 @@ tests =
                 withAsync (start ledger) \_ -> do
                     found <- timeout 20_000_000 (Kushim.transact ledger (wokenBy >>= \events -> if null events then Kushim.retry else pure events))
                     found @?= Just [woken called]
-        , testCase "what is said to nobody wakes the agent that spoke last before it, and no other" do
+        , testCase "what is said to nobody right after an agent's words wakes it, and no other" do
             let wakes = wokenAfter ["nammu", "enki"]
             wakes [("nammu", 0, "nine sacks"), ("alice", 1, "good")] @?= ["nammu"]
-            wakes [("nammu", 0, "nine sacks"), ("enki", 1, "ten"), ("alice", 2, "good"), ("bob", 3, "fine")] @?= ["enki"]
+            wakes [("nammu", 0, "nine sacks"), ("alice", 1, "good"), ("bob", 2, "fine")] @?= []
             wakes [("nammu", 0, "nine sacks"), ("enki", 1, "ten")] @?= ["nammu"]
-            wakes [("nammu", 0, "nine sacks"), ("enki", 1, "ten"), ("enki", 2, "or nine")] @?= ["nammu"]
-            wakes [("nammu", 0, "nine sacks"), ("alice", 11, "good")] @?= ["nammu"]
-            wakes [("alice", 0, "good")] @?= []
-        , testCase "what is said to somebody wakes nobody else, nor does what its sender says right after" do
-            let wakes = wokenAfter ["nammu", "enki"]
+            wakes [("nammu", 0, "nine sacks"), ("enki", 1, "ten"), ("enki", 2, "or nine")] @?= []
+            wakes [("nammu", 0, "nine sacks"), ("enki", 1, "ten"), ("alice", 2, "good")] @?= ["enki"]
             wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@bob look")] @?= []
-            wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@bob look"), ("alice", 1.5, "so many")] @?= []
-            wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@bob look"), ("alice", 3, "so many")] @?= ["nammu"]
-            wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@enki look"), ("enki", 1.2, "I see"), ("alice", 1.4, "so many")] @?= ["enki"]
-        , testCase "the next message wakes the agent a day after its words, with what was said shortly before, unless a turn reads it or it begins with a dot" $
+            wakes [("alice", 0, "good")] @?= []
+        , testCase "the next message wakes the agent a day after its words, and what comes after that is only copied" $
             withLedger \ledger -> do
                 let day = 24 * 60
-                    toBob = (said 2 (day - 10) "@bob, hello"){what = Said{text = "@bob, hello", answers = Nothing, forwarded = False, pings = False, addressed = True, attachments = []}}
-                mapM_ (mirrored ledger) [own 1 0, toBob, said 3 day "good morning"]
+                    kindsAfter count = map (.event.kind) . drop count
+                mapM_ (mirrored ledger) [own 1 0, said 2 day "good morning"]
                 following ledger \until' -> do
-                    woke <- until' 4
-                    map (.event.kind) woke @?= ["discord", "discord", "uncalled", ".woken"]
-                    map ((.message) . snd) (happened woke) @?= map MessageID [2, 3]
+                    until' 3 >>= (@?= ["discord", "uncalled", ".woken"]) . kindsAfter 0
                     fmap (.message) <$> Kushim.transact ledger (Kushim.lookup "nammu" >>= mapM_ Kushim.at >> Discord.workingFor) >>= (@?= Nothing)
-                    -- the request that is to come reads it
-                    mirrored ledger (said 4 (day + 1) "nine sacks")
-                    _ <- until' 5
                     asked ledger
-                    mirrored ledger (said 5 (day + 2) ". of barley")
-                    _ <- until' 7
+                    -- the last begins with a dot
+                    mapM_ (mirrored ledger) [said 3 (day + 1) "nine sacks", own 4 (day + 2), said 5 (day + 3) ". of barley"]
+                    _ <- until' 6
                     threadDelay 500_000
-                    map (.event.kind) . drop 4 <$> until' 7 >>= (@?= ["discord", ".request", "discord"])
-                    mirrored ledger (said 6 (day + 3) "and wheat")
-                    map (.event.kind) . drop 7 <$> until' 10 >>= (@?= ["discord", "uncalled", ".woken"])
+                    until' 6 >>= (@?= [".request", "discord", "discord"]) . kindsAfter 3
+                    mapM_ (mirrored ledger) [own 6 (day + 4), said 7 (day + 5) "and wheat"]
+                    until' 9 >>= (@?= ["discord", "uncalled", ".woken"]) . kindsAfter 6
         , testCase "the first message of a thread on the agent's words is the next after them" $
             withLedger \ledger -> do
                 let goats = Channel{id = ChannelID 11, name = "#goats", server = Just (GuildID 1), within = Just "#general"}
                     opening = (saidIn goats (person "alice" Human) 12 600 ""){what = Said{text = "", answers = Just Answered{message = MessageID 11, by = Just (person "nammu" You), text = Just "mine"}, forwarded = False, pings = False, addressed = False, attachments = []}}
-                mapM_ (mirrored ledger) [own 11 0, said 1 1 "@bob", opening, saidIn goats (person "alice" Human) 13 600.1 "who feeds them?"]
+                mapM_ (mirrored ledger) [own 11 0, opening, saidIn goats (person "alice" Human) 13 600.1 "who feeds them?"]
                 following ledger \until' -> do
-                    -- the one in the channel too
-                    woke <- until' 4
-                    map ((.message) . snd) (happened woke) @?= map MessageID [1, 13]
-                    length (filter ((== ".woken") . (.event.kind)) woke) @?= 1
+                    woke <- until' 3
+                    map (.event.kind) woke @?= ["discord", "uncalled", ".woken"]
+                    map ((.message) . snd) (happened woke) @?= [MessageID 13]
         , testCase "a message is worked on until the turn that it began is over, whatever else wakes the agent" $
             withLedger \ledger -> do
                 at <- now

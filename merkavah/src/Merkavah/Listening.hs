@@ -54,7 +54,7 @@ wakeOnNext kind branch = Agent \ledger -> forever do
         pure (guard (map (.event.kind) turn /= [".woken"]) >> find (not . isDeferred . (.event.text)) (reverse unread))
     void (appendAfter ledger branch end (Kushim.extend branch (uncalled message) >>= void . Kushim.extend branch . woken))
   where
-    uncalled message = newEvent "uncalled" [("in", place) | Just place <- [known "in" message]] "Nobody called you, you only spoke last. Usually say nothing; speak if the room would miss it."
+    uncalled message = newEvent "uncalled" [("in", place) | Just place <- [known "in" message]] "Nobody called you, you only spoke last. Usually say nothing; speak if the room would miss it. A reaction, or a message that begins with a dot, wakes nobody."
 
 -- | Tells the agent on the branch, and wakes it, that nothing from this place reaches it, and why. It is told once, until events that meet the condition show that it heard something from there again: an agent that hears nothing can't know that by itself.
 deaf :: Ledger -> Mark -> Text -> Where -> Text -> IO ()
