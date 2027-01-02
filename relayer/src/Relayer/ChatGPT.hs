@@ -48,8 +48,7 @@ respond manager baseURL login report request emit =
             { HTTP.method = "POST"
             , -- Requests of one session-id share a prompt cache; without it, each has its own.
               HTTP.requestHeaders = [("content-type", "application/json"), ("content-encoding", "zstd"), ("accept", "text/event-stream")] <> foldMap (\session -> [("session-id", UUID.toASCIIBytes session)]) (Prefix.conversation request)
-            , -- With this login, OpenAI refuses a body of more than about 1 MB that isn't compressed.
-              HTTP.requestBody = HTTP.RequestBodyBS (Zstd.compress 3 (ByteString.Lazy.toStrict (Aeson.encode (Request.body request))))
+            , HTTP.requestBody = HTTP.RequestBodyBS (Zstd.compress 3 (ByteString.Lazy.toStrict (Aeson.encode (Request.body request))))
             }
 
 -- | The usage windows that an answer's headers tell.
@@ -81,7 +80,8 @@ models manager baseURL login = fmap (Maybe.mapMaybe (Aeson.Types.parseMaybe (Aes
 
 listed :: HTTP.Manager -> Text -> Login.Login -> IO (Either Session.Failure [Aeson.Value])
 listed manager baseURL login =
-    calling manager baseURL login (const (pure ())) "/models" id \response -> do
+    -- OpenAI leaves out the models that are too new for a Codex of that version.
+    calling manager baseURL login (const (pure ())) "/models?client_version=99.0.0" id \response -> do
         body <- HTTP.brConsume response.responseBody
         pure (maybe (Left (Session.Broken "the answer has no models")) Right (Aeson.decode (ByteString.Lazy.fromChunks body) >>= Aeson.Types.parseMaybe (Aeson.withObject "list" (.: "models"))))
 

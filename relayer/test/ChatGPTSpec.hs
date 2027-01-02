@@ -73,7 +73,7 @@ withOpenAI lifetime replies action = do
                             next : rest -> (next, rest)
                             [] -> (answer [message "final_answer" "ok"], [])
                     respond (Wai.responseStream HTTP.status200 ([("content-type", "text/event-stream")] <> windowHeaders) \write flush -> Monad.forM_ events \event -> write (Builder.byteString ("event: x\ndata: " <> ByteString.Lazy.toStrict (Aeson.encode event) <> "\n\n")) >> flush)
-                ["models"] -> respond (Wai.responseLBS HTTP.status200 [] (Aeson.encode (Aeson.object ["models" .= [Aeson.object ["slug" .= ("gpt-test" :: Text), "context_window" .= (272000 :: Int), "supported_reasoning_levels" .= [Aeson.object ["effort" .= ("low" :: Text)]]]]])))
+                ["models"] | Wai.rawQueryString request == "?client_version=99.0.0" -> respond (Wai.responseLBS HTTP.status200 [] (Aeson.encode (Aeson.object ["models" .= [Aeson.object ["slug" .= ("gpt-test" :: Text), "context_window" .= (272000 :: Int), "supported_reasoning_levels" .= [Aeson.object ["effort" .= ("low" :: Text)]]]]])))
                 _ -> respond (Wai.responseLBS HTTP.status404 [] "")
     Warp.testWithApplication (pure application) \port -> action OpenAI{address = "http://127.0.0.1:" <> Text.pack (show port), lifetime, asked = reverse <$> STM.readTVarIO requests, refreshes = reverse <$> STM.readTVarIO used}
 
