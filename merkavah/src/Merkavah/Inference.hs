@@ -44,6 +44,7 @@ import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as ByteString.Char8
 import Data.ByteString.Lazy qualified as ByteString.Lazy
+import Data.IORef (atomicModifyIORef', newIORef)
 import Data.List qualified as List
 import Data.OpenApi qualified as OpenApi
 import Data.OpenApi.Declare qualified as OpenApi.Declare
@@ -53,6 +54,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import Data.Text.Encoding.Error qualified as Text.Encoding.Error
+import Data.Tuple (swap)
 import Merkavah.Inference.ChatCompletions qualified as ChatCompletions
 import Merkavah.Inference.Message
 import Merkavah.Inference.Messages qualified as Messages
@@ -78,7 +80,8 @@ inferEach came request = do
     wire <- pure case request.endpoint.kind of
         Messages -> Messages.wire
         ChatCompletions -> ChatCompletions.wire
-    (output, Wire.Concluded{usage, cost, stop}) <- converse wire came request
+    sent <- either (Exception.throwIO . Unsendable) (pure . streamedBody) (wire.body request)
+    (output, Wire.Concluded{usage, cost, stop}) <- converse wire came sent request{messages = []}
     pure Response{output, usage, cost, stop, answer = Text.concat [text | Assistant rich <- output, Text text <- rich]}
 
 -- | Asks the model for a value of the codec's type: the schema is told in a 'System' note after the conversation, and the final text is decoded (a code fence around it is allowed). An answer that doesn't decode throws 'AnswerRejected' with why and the response, for the caller to try again as it sees fit.
@@ -96,15 +99,26 @@ inferWith codec request = do
         Just fenced -> Text.strip (Text.dropWhileEnd (== '`') (Text.drop 1 (Text.dropWhile (/= '\n') fenced)))
         Nothing -> Text.strip text
 
-converse :: Wire.Wire -> (Coming -> IO ()) -> Request -> IO ([Message], Wire.Concluded)
-converse Wire.Wire{path, headers, body, newStream, accumulate, conclude} came request = do
-    sent <- either (Exception.throwIO . Unsendable) pure (body request)
+-- | The value as a body whose text is made as it is sent, and not kept.
+streamedBody :: Aeson.Value -> HTTP.RequestBody
+streamedBody value = HTTP.RequestBodyStream (ByteString.Lazy.length (Aeson.encode value)) \send -> do
+    left <- encoded value >>= newIORef . ByteString.Lazy.toChunks
+    send (atomicModifyIORef' left (maybe ([], ByteString.empty) swap . List.uncons))
+
+-- | In IO, as GHC would share the text among those who ask for it.
+encoded :: Aeson.Value -> IO ByteString.Lazy.ByteString
+encoded = pure . Aeson.encode
+{-# NOINLINE encoded #-}
+
+-- | The request is without its messages, which are in the body: their files are megabytes, and an answer takes minutes.
+converse :: Wire.Wire -> (Coming -> IO ()) -> HTTP.RequestBody -> Request -> IO ([Message], Wire.Concluded)
+converse Wire.Wire{path, headers, newStream, accumulate, conclude} came sent request = do
     key <- case request.endpoint.key of
         NoKey -> pure Nothing
         KeyFile file -> Just . ByteString.Char8.strip <$> ByteString.readFile file
     manager <- HTTP.TLS.getGlobalManager
     base <- HTTP.parseRequest (Text.unpack request.endpoint.url <> ByteString.Char8.unpack path)
-    let http = base{HTTP.method = "POST", HTTP.requestHeaders = ("user-agent", userAgent) : headers request key, HTTP.redactHeaders = Set.fromList ["authorization", "x-api-key"], HTTP.requestBody = HTTP.RequestBodyLBS (Aeson.encode sent), HTTP.responseTimeout = HTTP.responseTimeoutNone}
+    let http = base{HTTP.method = "POST", HTTP.requestHeaders = ("user-agent", userAgent) : headers request key, HTTP.redactHeaders = Set.fromList ["authorization", "x-api-key"], HTTP.requestBody = sent, HTTP.responseTimeout = HTTP.responseTimeoutNone}
     Exception.handle (Exception.throwIO . Unreachable . unreached) $ HTTP.withResponse http manager \response ->
         case HTTP.Types.statusCode (HTTP.responseStatus response) of
             code
