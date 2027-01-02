@@ -8,6 +8,7 @@
   color,
   userDirs,
   apps,
+  ublock-origin-lite,
   ...
 }:
 let
@@ -39,9 +40,9 @@ let
     "content.autoplay" = false;
     "content.pdfjs" = true;
     "content.blocking.method" = "both";
-    # uBlock Origin's defaults. The engine reads neither cosmetic filters nor
-    # scriptlets, nor !#include, which is why uBO's lists are the assembled .min
-    # files rather than the sources.
+    # uBlock Origin's defaults, for requests alone: cosmetic filters and
+    # scriptlets are the extension's. The engine reads no !#include, which is why
+    # uBO's lists are the assembled .min files rather than the sources.
     "content.blocking.adblock.lists" =
       map (l: "https://ublockorigin.github.io/uAssets/filters/${l}.min.txt") [
         "filters"
@@ -250,59 +251,24 @@ let
     })();
   '';
 
+  # PyQt 6.11 binds QWebEngineProfileBuilder without its constructor.
+  pythonWithProfileBuilder = pkgs.python3.override {
+    packageOverrides = _: prev: {
+      pyqt6-webengine = prev.pyqt6-webengine.overridePythonAttrs (old: {
+        postPatch = old.postPatch + ''
+          substituteInPlace sip/QtWebEngineCore/qwebengineprofilebuilder.sip --replace-fail \
+            "public:" "public:
+              QWebEngineProfileBuilder();"
+        '';
+      });
+    };
+  };
+
   qutebrowserIsBare = pkgs.writeText "is-bare.js" ''
     [document.documentElement, document.body].every((e) => {
       const s = e && getComputedStyle(e);
       return !s || (s.backgroundColor === "rgba(0, 0, 0, 0)" && s.backgroundImage === "none");
     });
-  '';
-
-  # YouTube serves its ads from its own hosts, which leaves nothing for the
-  # network blocker, and uBO's scriptlets for it are what qutebrowser lacks.
-  # So this skips them in the player instead: a video ad is jumped to its end,
-  # muted while it lasts, and its skip button pressed whenever it appears.
-  qutebrowserUserscripts = pkgs.writeTextDir "youtube-ads.js" ''
-    // ==UserScript==
-    // @name        youtube-ads
-    // @match       *://*.youtube.com/*
-    // @run-at      document-start
-    // ==/UserScript==
-    (() => {
-      const style = document.createElement("style");
-      style.textContent = `
-        #masthead-ad, #player-ads, ytd-ad-slot-renderer,
-        ytd-in-feed-ad-layout-renderer, ytd-banner-promo-renderer,
-        ytd-statement-banner-renderer, ytd-promoted-sparkles-web-renderer,
-        ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
-        .ytp-ad-overlay-container { display: none !important; }
-      `;
-      document.documentElement.append(style);
-
-      const skip = () => {
-        const player = document.querySelector(".html5-video-player");
-        const video = player?.querySelector("video");
-        if (!video) return;
-        // the same <video> plays the ad and then the video, so the mute
-        // state from before the ad is kept on it to be put back afterwards
-        if (player.classList.contains("ad-showing")) {
-          video.dataset.mutedBeforeAd ??= String(video.muted);
-          video.muted = true;
-          if (Number.isFinite(video.duration)) video.currentTime = video.duration;
-          document
-            .querySelector(".ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern")
-            ?.click();
-        } else if (video.dataset.mutedBeforeAd !== undefined) {
-          video.muted = video.dataset.mutedBeforeAd === "true";
-          delete video.dataset.mutedBeforeAd;
-        }
-      };
-      new MutationObserver(skip).observe(document, {
-        subtree: true,
-        childList: true,
-        attributes: true,
-        attributeFilter: ["class"],
-      });
-    })();
   '';
 
   # A middle click still opens a link: that is the default of `auxclick`.
@@ -792,10 +758,20 @@ in
 
   qutebrowser = wrappers.lib.wrapPackage {
     inherit pkgs;
-    package = pkgs.qutebrowser.overrideAttrs (old: {
-      patches = (old.patches or [ ]) ++ [ ./assets/qutebrowser-find-css-again.patch ];
+    package = (pkgs.qutebrowser.override { python3 = pythonWithProfileBuilder; }).overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [
+        ./assets/qutebrowser-find-css-again.patch
+        ./assets/qutebrowser-extension.patch
+      ];
       # The default background also shows before a page's first frame, so it is dark but under a page that has none of its own.
       postPatch = (old.postPatch or "") + ''
+        substituteInPlace qutebrowser/browser/webengine/webenginesettings.py \
+          --replace-fail @extension@ ${
+            import ./ublock-origin-lite.nix {
+              inherit pkgs lib;
+              src = ublock-origin-lite;
+            }
+          }
         substituteInPlace qutebrowser/browser/webengine/webview.py --replace-fail \
           "        config.instance.changed.connect(self._set_bg_color)
         " "        config.instance.changed.connect(self._set_bg_color)
@@ -895,7 +871,7 @@ in
 
       # qutebrowser reads userscripts only from its XDG data and config dirs
       _scripts_dirs = greasemonkey._scripts_dirs
-      greasemonkey._scripts_dirs = lambda: _scripts_dirs() + ['${qutebrowserUserscripts}', '${qutebrowserNoMiddlePaste}', '${qutebrowserNoAutoplay}']
+      greasemonkey._scripts_dirs = lambda: _scripts_dirs() + ['${qutebrowserNoMiddlePaste}', '${qutebrowserNoAutoplay}']
     ''}";
   };
 }

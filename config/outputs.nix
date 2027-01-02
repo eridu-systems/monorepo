@@ -13,6 +13,7 @@
   relayer,
   hekhal,
   llama-cpp,
+  ublock-origin-lite,
   ...
 }@inputs:
 let
@@ -139,6 +140,7 @@ let
         merkavah
         hekhal
         replumb
+        ublock-origin-lite
         ;
       pkgs = pkgsOf host;
       env = env host;

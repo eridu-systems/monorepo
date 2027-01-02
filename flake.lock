@@ -301,6 +301,7 @@
         "nixpkgs": "nixpkgs_2",
         "nixpkgs-machines": "nixpkgs-machines",
         "simple-nixos-mailserver": "simple-nixos-mailserver",
+        "ublock-origin-lite": "ublock-origin-lite",
         "wrappers": "wrappers"
       }
     },
@@ -361,6 +362,22 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
+        "type": "github"
+      }
+    },
+    "ublock-origin-lite": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798826262,
+        "narHash": "sha256-1e3lF7NnxUTWiNFeaI6+i+TfRYwqNRQXyXB2w948Uq4=",
+        "owner": "uBlockOrigin",
+        "repo": "uBOL-home",
+        "rev": "4d1cabc19f282af6a9f5eb316db6122bbb73cbe6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "uBlockOrigin",
+        "repo": "uBOL-home",
         "type": "github"
       }
     },

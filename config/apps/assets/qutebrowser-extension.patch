@@ -1,0 +1,60 @@
+Loads the extension in the directory @extension@. QtWebEngine's extension registrar keeps a pointer to the preferences that a profile began with, which setPersistentStoragePath() frees, and enabling an extension then crashes; so the profile begins with its paths.
+
+diff --git a/qutebrowser/browser/webengine/webenginesettings.py b/qutebrowser/browser/webengine/webenginesettings.py
+index 0f7f974..4aa6cee 100644
+--- a/qutebrowser/browser/webengine/webenginesettings.py
++++ b/qutebrowser/browser/webengine/webenginesettings.py
+@@ -17,7 +17,9 @@ from typing import cast, Any, Optional, Union, TYPE_CHECKING
+ from qutebrowser.qt import machinery
+ from qutebrowser.qt.gui import QFont
+ from qutebrowser.qt.widgets import QApplication
+-from qutebrowser.qt.webenginecore import QWebEngineSettings, QWebEngineProfile
++from qutebrowser.qt.webenginecore import (
++    QWebEngineExtensionInfo, QWebEngineProfile, QWebEngineProfileBuilder,
++    QWebEngineSettings)
+ 
+ from qutebrowser.browser import history
+ from qutebrowser.browser.webengine import (spell, webenginequtescheme, cookies,
+@@ -483,10 +485,22 @@ def default_qt_profile() -> QWebEngineProfile:
+         return QWebEngineProfile.defaultProfile()
+ 
+ 
++def _enable_extension(info: QWebEngineExtensionInfo) -> None:
++    if info.error():
++        log.misc.error(f"{info.path()}: {info.error()}")
++    else:
++        default_profile.extensionManager().setExtensionEnabled(info, True)
++
++
+ def _init_default_profile():
+     """Init the default QWebEngineProfile."""
+     global default_profile
+-    default_profile = default_qt_profile()
++    _clear_webengine_permissions_json()
++    builder = QWebEngineProfileBuilder()
++    builder.setCachePath(os.path.join(standarddir.cache(), 'webengine'))
++    builder.setPersistentStoragePath(
++        os.path.join(standarddir.data(), 'webengine'))
++    default_profile = builder.createProfile("Default")
+     assert not default_profile.isOffTheRecord()
+ 
+     assert parsed_user_agent is None  # avoid earlier profile initialization
+@@ -512,14 +526,12 @@ def _init_default_profile():
+             f"  Early version: {non_ua_version}\n"
+             f"  Real version:  {ua_version}")
+ 
+-    _clear_webengine_permissions_json()
+-    default_profile.setCachePath(
+-        os.path.join(standarddir.cache(), 'webengine'))
+-    default_profile.setPersistentStoragePath(
+-        os.path.join(standarddir.data(), 'webengine'))
+-
+     _init_profile(default_profile)
+ 
++    extensions = default_profile.extensionManager()
++    extensions.loadFinished.connect(_enable_extension)
++    extensions.loadExtension("@extension@")
++
+ 
+ def init_private_profile():
+     """Init the private QWebEngineProfile."""

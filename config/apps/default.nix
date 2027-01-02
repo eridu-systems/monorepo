@@ -7,6 +7,7 @@
   merkavah,
   hekhal,
   replumb,
+  ublock-origin-lite,
   env,
 }:
 let
@@ -35,6 +36,7 @@ let
       merkavah
       hekhal
       replumb
+      ublock-origin-lite
       ;
   }
   // env;

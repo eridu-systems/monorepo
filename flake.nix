@@ -24,6 +24,10 @@
     # nixpkgs' own fetches shaderc while it builds with Vulkan, until the fix on its master is in the channel.
     llama-cpp.url = "github:ggml-org/llama.cpp";
     llama-cpp.inputs.nixpkgs.follows = "nixpkgs-machines";
+
+    # as it is released, with its filters, which are only as new as the lock
+    ublock-origin-lite.url = "github:uBlockOrigin/uBOL-home";
+    ublock-origin-lite.flake = false;
   };
 
   outputs =
