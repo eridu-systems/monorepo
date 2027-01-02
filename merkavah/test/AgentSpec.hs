@@ -359,10 +359,9 @@ tests =
             for_ [(1, False), (2, True)] \(allowed, isLate) -> withLedger \ledger -> do
                 replies <- answers ([Stream (stream [calling "a" "launch"])] <> [Stream (stream [saying "It's on its way."]) | isLate] <> [Stream (stream [saying "It landed."])])
                 withReplies replies \url seen -> do
-                    count <- newIORef (0 :: Int)
                     begun <- newEmptyMVar
                     landed <- newEmptyMVar
-                    let held _ = atomicModifyIORef' count (\so -> (so + 1, so)) >>= \so -> when (so >= allowed) (threadDelay 60_000_000)
+                    let held _ = length <$> onLedger ledger "nammu" (Kushim.query (ofKind ".request")) >>= \so -> when (so >= allowed) (threadDelay 60_000_000)
                     running ledger (agentOf (small url){before = held} (\_ -> putMVar begun () >> takeMVar landed)) do
                         tell ledger "nammu" "ninshubur" "Launch it."
                         takeMVar begun
