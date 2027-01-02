@@ -638,6 +638,30 @@ tests =
                 map (known "answers") . drop 5 <$> onLedger ledger "nammu" (Kushim.query (ofKind "heard")) >>= (@?= [Just "It isn't me. ![a hen]"])
                 length <$> onLedger ledger "nammu" (Kushim.query (ofKind ".woken")) >>= (@?= 1)
                 map (.event.text) <$> onLedger board "general" (Kushim.query (ofKind "said")) >>= (@?= ["The barley came in.", "The goats are out.", "All of them.", "They're back."])
+        , testCase "what comes right after an agent's words on a channel or a fork from it wakes it, unless it is to somebody else or a reaction" $
+            withLedger \ledger -> withLedger \board -> do
+                at <- now
+                yesterday <- Moment <$> utcToLocalZonedTime (addUTCTime (-24 * 3600) (instant at))
+                let says by text = Kushim.transact board (Kushim.extend "general" (Channel.said by Nothing at text))
+                    off ref by text = Kushim.append (Just ref) (Channel.said by (Just ref) at text)
+                    agent = Channel.copying board (Channel.ledgerOf "board") (20 * 60) (Channel.mentions "Nammu") <> Channel.wakeOnNext
+                    -- how often it was woken by then, each time before a request
+                    wakesBy latest = do
+                        within (Kushim.transact ledger (Kushim.lookup "nammu/hears/board" >>= traverse Kushim.get >>= \reached -> waitUnless (reached >>= linked ".to") (Just latest)))
+                        threadDelay 500_000
+                        _ <- Kushim.transact ledger (Kushim.extend "nammu" (request at "claude" Low [] 0 []))
+                        length <$> onLedger ledger "nammu" (Kushim.query (ofKind ".woken"))
+                own <- Kushim.transact board (Kushim.extend "general" (Channel.said "nammu" Nothing yesterday "Nine sacks came."))
+                running ledger agent do
+                    within (Kushim.transact ledger (Kushim.lookup "nammu/hears/board" >>= maybe Kushim.retry (\_ -> pure ())))
+                    says "Enki" "Good." >>= wakesBy >>= (@?= 1)
+                    says "Ada" "Very." >>= wakesBy >>= (@?= 1)
+                    Kushim.transact board (off own "Ada" "Of what?" >>= \ref -> ref <$ Kushim.mark "sacks" ref) >>= wakesBy >>= (@?= 2)
+                    Kushim.transact board (off own "Ada" "👍") >>= wakesBy >>= (@?= 2)
+                    _ <- says "nammu" "Of barley."
+                    says "Ada" "@Enki, is it dry?" >>= wakesBy >>= (@?= 2)
+                    _ <- says "nammu" "It is."
+                    says "Ada" ". thanks" >>= wakesBy >>= (@?= 2)
         , testCase "a fork's Haskell session begins as the original's was, and the changes apply in their own order" $
             withLedger \ledger -> do
                 let bound names = Snapshot{definitions = Map.empty, allSettings = Map.empty, scope = Map.fromList [(Replumb.hashOf name, Set.singleton (Replumb.Value name)) | name <- names], settings = Nothing, place = Replumb.empty.place, number = length (names :: [Text])}

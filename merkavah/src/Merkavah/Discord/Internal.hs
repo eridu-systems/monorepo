@@ -7,9 +7,9 @@ module Merkavah.Discord.Internal (
     copyFrom,
     wakeWhen,
     waiting,
+    wakeOnNext,
     wakeAfterSpeaking,
-    followUps,
-    followsOwn,
+    isNext,
     mentions,
     names,
     passing,
@@ -34,7 +34,7 @@ module Merkavah.Discord.Internal (
 import Control.Applicative ((<|>))
 import Control.Concurrent (threadDelay)
 import Control.Exception (displayException, throwIO)
-import Control.Monad (filterM, forever, guard, unless, void, when)
+import Control.Monad (filterM, forever, unless, void, when)
 import Data.Aeson (decodeStrictText)
 import Data.Aeson.Text (encodeToLazyText)
 import Data.ByteString qualified as ByteString
@@ -45,13 +45,12 @@ import Data.List qualified as List
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe, mapMaybe)
-import Data.Monoid (Any (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
-import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, getCurrentTime, utcToZonedTime, zonedTimeToUTC, zonedTimeZone)
-import Haskcord (Account (..), Action (..), Answered (..), Attachment (..), Channel (..), Event (..), Failure (TokenUnreadable), MessageID (..), Person (..), Upload (..), Who (Human, You), account)
+import Data.Time (NominalDiffTime, diffUTCTime, utcToZonedTime, zonedTimeToUTC, zonedTimeZone)
+import Haskcord (Account (..), Action (..), Answered (..), Attachment (..), Channel (..), ChannelID (..), Event (..), Failure (TokenUnreadable), MessageID (..), Person (..), Upload (..), Who (Human, You), account)
 import Haskcord qualified
 import Kushim (Entry (..), Ledger, Mark (..), Mode (RO), Ref (..), Transaction, Where (..), ofKind)
 import Kushim qualified
@@ -73,7 +72,7 @@ import System.FilePath (takeFileName, (</>))
 import System.IO (hPutStrLn, stderr)
 import System.Timeout (timeout)
 
--- | Mirrors the account on a branch beside the agent's, and copies into the agent's what concerns it: each message that calls it, what was said in that channel for so long before, and what is said there for so long after that or after the agent's own words. A message that answers one the agent was never shown comes after that one. It also gets the reactions to its own messages, and the edits and deletions of those that it was shown. Meanwhile it is seen typing where it was called, until its turn ends.
+-- | Mirrors the account on a branch beside the agent's, and copies into the agent's what concerns it: each message that calls it or is the next after its words, what was said in that channel for so long before, and what is said there for so long after that or after the agent's own words. A message that answers one the agent was never shown comes after that one. It also gets the reactions to its own messages, and the edits and deletions of those that it was shown. Meanwhile it is seen typing where it was called, until its turn ends.
 --
 -- What came while the agent was stopped is copied when it runs again, and what calls it then wakes it. An agent has one account.
 copyFrom :: Account -> NominalDiffTime -> (Event -> Bool) -> Mark -> Agent
@@ -110,8 +109,10 @@ passing window calls branch = Agent \ledger -> do
     withStream (Kushim.follow ledger mirror reader (ofKind "discord")) \stream -> forever do
         next <- stream.next
         for_ (toList next) \entry -> for_ (Haskcord.happening entry.event) \this -> do
-            past <- Kushim.transact ledger (recent (2 * window) entry.ref this)
+            past <- Kushim.transact ledger (pastOf (2 * window) entry.ref this)
             let events = passedOn window calls past this
+                isNow = isNext (reverse past) this && not (calls this)
+                copied event = (if isNow && event.message == this.message then Listening.asNext else id) (Haskcord.recorded event)
                 shownNow = [event.message | event <- events, isSaid event]
                 hasSeen event = case event.what of
                     Edited{} -> (event.message `elem` shownNow ||) <$> wasShown ledger event.message
@@ -121,7 +122,7 @@ passing window calls branch = Agent \ledger -> do
             answered <- concat <$> traverse (answeredBy ledger shownNow) (filter isSaid seen)
             viewed ledger [text | event <- answered <> seen, Said{text} <- [event.what]]
             Kushim.transact ledger do
-                traverse_ (Kushim.extend branch . Haskcord.recorded) (List.nubBy (\one other -> one.message == other.message) answered <> seen)
+                traverse_ (Kushim.extend branch . copied) (List.nubBy (\one other -> one.message == other.message) answered <> seen)
                 when (isSaid this && not (isOwn this) && this.message `notElem` shownNow) (Listening.missed branch this.channel.name (Haskcord.recorded this))
                 Kushim.mark reader entry.ref
   where
@@ -145,22 +146,37 @@ aboutMessage :: MessageID -> Where
 aboutMessage (MessageID number) = Kushim.field ".message" (Text.show number) <> ofKind "discord"
 
 -- | What happened in the event's channel for so long before it, oldest first.
-recent :: NominalDiffTime -> Ref -> Event -> Transaction RO [Event]
+recent :: NominalDiffTime -> Ref -> Event -> Transaction RO [(Ref, Event)]
 recent window own this = Kushim.at own >> pagesTo own
   where
     pagesTo ref = do
         page <- filter ((/= ref) . (.ref)) <$> Kushim.query (Kushim.newest 101 (Kushim.upTo ref <> ofKind "discord"))
-        let within = [one | (_, one) <- Haskcord.happened page, isWithin window one this]
+        let within = [found | found@(_, one) <- Haskcord.happened page, isWithin window one this]
         case page of
             oldest : _ | not (null within) -> (<> inChannel within) <$> pagesTo oldest.ref
             _ -> pure (inChannel within)
-    inChannel = filter ((== this.channel.id) . (.channel.id))
+    inChannel = filter ((== this.channel.id) . (.channel.id) . snd)
+
+-- | What is 'recent', and before it what agents said last there, or what the agent said that the thread is on.
+pastOf :: NominalDiffTime -> Ref -> Event -> Transaction RO [Event]
+pastOf window own this = do
+    within <- recent window own this
+    let start = maybe own fst (listToMaybe within)
+        ChannelID thread = this.channel.id
+        -- Discord begins the thread with an empty answer to the message that it is on, which has the thread's id
+        isOpening event = case event.what of
+            Said{answers = Just answered} -> answered.message == MessageID thread
+            _ -> False
+    agents <- Kushim.query (Kushim.newest 2 (Kushim.upTo start <> sayingsIn this.channel.name <> Where "header ->> '$.\".by-who\"' <> 'Human'" []))
+    beginning' <- if isJust this.channel.within then Kushim.query (aboutMessage (MessageID thread)) else pure []
+    pure (filter (\event -> isSaid event && isOwn event) (map snd (Haskcord.happened beginning')) <> filter (not . isOpening) ([event | (ref, event) <- Haskcord.happened agents, ref /= start] <> map snd within))
 
 -- | What the agent gets when something happens, itself and what it hasn't seen from before, oldest first, as 'Listening.passedOn' has it. Of reactions it gets those to its own messages.
 passedOn :: NominalDiffTime -> (Event -> Bool) -> [Event] -> Event -> [Event]
-passedOn window calls past this = filter concerns (Listening.passedOn window about past this)
+passedOn window calls past this = filter concerns (map snd (Listening.passedOn window about (zipWith withNext (scanl (flip (:)) [] past) past) (withNext (reverse past) this)))
   where
-    about event = About{message = event.message, at = zonedTimeToUTC event.at, isSaid = isSaid event, isOwn = isOwn event, calls = calls event}
+    withNext before event = (isNext before event, event)
+    about (isNow, event) = About{message = event.message, at = zonedTimeToUTC event.at, isSaid = isSaid event, isOwn = isOwn event, calls = isNow || calls event}
     concerns event =
         not (isOwn event) && case event.what of
             Reacted{to} -> isYou to
@@ -195,38 +211,19 @@ canWait event = case event.what of
     Said{text} -> isDeferred text
     _ -> False
 
-reading :: (Monoid a) => Mark -> Transaction RO a -> Transaction RO a
-reading mark query = Kushim.lookup mark >>= foldMap (\end -> Kushim.at end >> query)
+-- | Has the agent act on the next message after its own words in a channel, or in a thread on them, that is to nobody. People between them don't count.
+wakeOnNext :: Mark -> Agent
+wakeOnNext = Listening.wakeOnNext "discord"
 
--- | Has the agent act on what is said to nobody in a channel where it was the last agent to speak, no longer ago than this. If a turn goes on anyway, that reads it, and none is started.
+-- | The former name of 'wakeOnNext', whose window is ignored.
 wakeAfterSpeaking :: NominalDiffTime -> Mark -> Agent
-wakeAfterSpeaking window branch = Agent \ledger -> forever do
-    began <- getCurrentTime
-    (end, ()) <- awaitOn ledger branch (guard . not . null <$> followUps window branch began)
-    getCurrentTime >>= fmap listToMaybe . Kushim.transact ledger . followUps window branch >>= \case
-        Just this -> void (appendAfter ledger branch end (Kushim.extend branch (uncalled this) >>= void . Kushim.extend branch . woken))
-        Nothing -> threadDelay 500_000
-  where
-    uncalled this = newEvent "uncalled" [("in", this.channel.name)] "Nobody called you, but you spoke last there before this. Saying nothing is the usual outcome. Speak or react if you have something that the room would miss."
+wakeAfterSpeaking _ = wakeOnNext
 
--- | The last message of each channel, if no turn has read it or is about to, and it follows the agent's words.
-followUps :: NominalDiffTime -> Mark -> UTCTime -> Transaction RO [Event]
-followUps window branch time = do
-    fresh <- reading branch do
-        turn <- Kushim.query (Kushim.newest 1 (ofKinds [".request", ".woken"]))
-        Haskcord.happened <$> Kushim.query (foldMap (Kushim.since . (.ref)) turn <> ofKind "discord")
-    filterM isLast (Map.elems (Map.fromList [(this.channel.id, this) | (_, this) <- fresh, isSaid this]))
+-- | Whether the message and those that its sender sent just before it are to nobody, and the last other agent to speak before them was this one. The past is what happened in the channel, newest first.
+isNext :: [Event] -> Event -> Bool
+isNext past this = isSaid this && not (isOwn this) && any isOwn (listToMaybe earlier) && not (any isToSomebody burst)
   where
-    isLast this =
-        getAny <$> reading (mirrorOf branch) do
-            latest <- Kushim.query (Kushim.newest 1 (sayingsIn this.channel.name))
-            Any . or <$> traverse (\entry -> (\past -> is ((== this.message) . (.message)) entry && followsOwn window time past this) <$> recent window entry.ref this) latest
-
--- | Whether the message and those that its sender sent just before it are to nobody, and the last other agent to speak before them was this one, no longer than the window before the time. The past is what happened in the channel, oldest first.
-followsOwn :: NominalDiffTime -> UTCTime -> [Event] -> Event -> Bool
-followsOwn window time past this = not (canWait this) && any (\one -> isOwn one && time `diffUTCTime` zonedTimeToUTC one.at < window) (listToMaybe earlier) && not (any isToSomebody burst)
-  where
-    (since, earlier) = break (\one -> one.by /= this.by && ((.who) <$> one.by) /= Just Human) (reverse (filter isSaid past))
+    (since, earlier) = break (\one -> one.by /= this.by && ((.who) <$> one.by) /= Just Human) (filter isSaid past)
     same = filter ((== this.by) . (.by)) since
     burst = this : map fst (takeWhile (uncurry (isWithin 60)) (zip same (this : same)))
     isToSomebody one = case one.what of

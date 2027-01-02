@@ -1,7 +1,7 @@
 -- | What an agent hears of a conversation, wherever that is: what calls it, with what was said shortly before, and what is said shortly after that or after its own words.
-module Merkavah.Listening (About (..), passedOn, deaf, missed, tellUnread, unreadIn, newestFifty, stretch, sinceRead, hasRead, hasOpened, shownBy) where
+module Merkavah.Listening (About (..), passedOn, asNext, wakeOnNext, deaf, missed, tellUnread, unreadIn, newestFifty, stretch, sinceRead, hasRead, hasOpened, shownBy) where
 
-import Control.Monad (guard, unless, void, when)
+import Control.Monad (forever, guard, unless, void, when)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -16,11 +16,11 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
 import Kushim (Entry (..), Event (..), Ledger, Mark (..), Mode (..), Ref, Transaction, Where, ofKind)
 import Kushim qualified
-import Merkavah.Agent (appendAfter, onBranch, readerMark)
+import Merkavah.Agent (Agent (..), appendAfter, awaitOn, onBranch, readerMark)
 import Merkavah.Event (known, linked, newEvent, ofKinds, timeOf, timed, woken)
 import Merkavah.Moment (Moment, instant, shown)
 import Merkavah.Moment qualified as Moment
-import Merkavah.Word (isNamedIn)
+import Merkavah.Word (isDeferred, isNamedIn)
 
 -- | What there is to know of something that happened to a message: @isSaid@ if it is the message itself.
 data About message = About {message :: message, at :: UTCTime, isSaid, isOwn, calls :: Bool}
@@ -39,6 +39,22 @@ passedOn window about past this
     unseen = [event | event <- past, let one = about event, one.isSaid && isUnseen one || one.message `elem` [message.message | message <- before, message.isSaid, isUnseen message]]
     isUnseen message = isWithin message now && not (listensAt message)
     isWithin earlier later = later.at `diffUTCTime` earlier.at < window
+
+-- | The message, as the next one after the agent's own words.
+asNext :: Event -> Event
+asNext message = message{header = Map.insert ".next" "yes" message.header}
+
+-- | Has the agent act on a message of the kind that is 'asNext', unless it begins with a dot or a turn reads it anyway.
+wakeOnNext :: Text -> Mark -> Agent
+wakeOnNext kind branch = Agent \ledger -> forever do
+    (end, message) <- awaitOn ledger branch do
+        turn <- Kushim.query (Kushim.newest 1 (ofKinds [".request", ".woken"]))
+        unread <- Kushim.query (foldMap (Kushim.since . (.ref)) turn <> ofKind kind <> Kushim.field ".next" "yes")
+        -- the request that follows a wake reads them
+        pure (guard (map (.event.kind) turn /= [".woken"]) >> find (not . isDeferred . (.event.text)) (reverse unread))
+    void (appendAfter ledger branch end (Kushim.extend branch (uncalled message) >>= void . Kushim.extend branch . woken))
+  where
+    uncalled message = newEvent "uncalled" [("in", place) | Just place <- [known "in" message]] "Nobody called you, you only spoke last. Usually say nothing; speak if the room would miss it."
 
 -- | Tells the agent on the branch, and wakes it, that nothing from this place reaches it, and why. It is told once, until events that meet the condition show that it heard something from there again: an agent that hears nothing can't know that by itself.
 deaf :: Ledger -> Mark -> Text -> Where -> Text -> IO ()

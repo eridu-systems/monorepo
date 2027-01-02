@@ -1,13 +1,14 @@
 -- | What an agent hears of a mirror of Discord, and what its model sees of that.
 module DiscordSpec (tests) where
 
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (withAsync)
 import Control.Monad (forM, void)
 import Data.ByteString qualified as ByteString
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (NominalDiffTime, UTCTime (..), ZonedTime, addUTCTime, fromGregorian, getCurrentTime, utc, utcToZonedTime, zonedTimeToUTC)
+import Data.Time (NominalDiffTime, UTCTime (..), ZonedTime, addUTCTime, fromGregorian, getCurrentTime, utc, utcToZonedTime)
 import Goat (pngOf)
 import Haskcord hiding (account, inWords)
 import Haskcord.Internal.Object (AttachmentID (..))
@@ -42,7 +43,7 @@ tests =
                 ]
                 @?= [2, 4, 5]
         , testCase "an answer of its own keeps it listening, and brings what it hadn't seen, but isn't shown" do
-            heard [said 1 0 "Nammu?", own 2 15, said 3 30 "thanks", said 4 40 "bye"] @?= [1, 3]
+            heard [said 1 0 "Nammu?", own 2 15, said 3 30 "thanks", said 4 40 "bye"] @?= [1, 3, 4]
             heard [said 1 0 "hm", own 2 5, said 3 6 "oh"] @?= [1, 3]
         , testCase "what was shown for one call isn't shown again for the next" do
             heard [said 1 0 "Nammu?", said 2 19 "seen", said 3 21 "Nammu!", said 4 41.5 "unseen", said 5 42 "Nammu?"] @?= [1, 2, 3, 4, 5]
@@ -120,22 +121,19 @@ tests =
                     says seconds event = Kushim.transact ledger (Kushim.extend "nammu" (recorded (at' (after seconds) event)))
                     wakes = listToMaybe <$> Kushim.transact ledger (Kushim.lookup "nammu" >>= mapM_ Kushim.at >> Discord.waiting calls)
                     wake call = void (Kushim.transact ledger (Kushim.extend "nammu" (woken call)))
-                    asked = do
-                        at <- now
-                        void (Kushim.transact ledger (Kushim.extend "nammu" (request at "claude" Low [] 0 [])))
                 void (says 0 (said 1 0 "Nammu?"))
                 wakes >>= maybe (assertFailure "it isn't woken") wake
                 void (says 1.2 (said 2 0 "how much barley"))
                 wakes >>= (@?= Nothing)
-                asked
+                asked ledger
                 -- a turn that goes on anyway reads the next
                 void (says 9.9 (said 5 0 "Nammu!"))
-                asked
+                asked ledger
                 wakes >>= (@?= Nothing)
                 -- and what comes after its request is for another
                 void (says 13.4 (said 6 0 "and wheat?"))
                 wakes >>= maybe (assertFailure "it isn't woken") wake
-                asked
+                asked ledger
                 void (says 107 (said 7 0 "thanks"))
                 wakes >>= (@?= Nothing)
         , testCase "the agent is woken by what calls it" $
@@ -153,50 +151,44 @@ tests =
             wakes [("nammu", 0, "nine sacks"), ("enki", 1, "ten"), ("alice", 2, "good"), ("bob", 3, "fine")] @?= ["enki"]
             wakes [("nammu", 0, "nine sacks"), ("enki", 1, "ten")] @?= ["nammu"]
             wakes [("nammu", 0, "nine sacks"), ("enki", 1, "ten"), ("enki", 2, "or nine")] @?= ["nammu"]
-            wakes [("nammu", 0, "nine sacks"), ("alice", 11, "good")] @?= []
+            wakes [("nammu", 0, "nine sacks"), ("alice", 11, "good")] @?= ["nammu"]
             wakes [("alice", 0, "good")] @?= []
-            wakes [("nammu", 0, "nine sacks"), ("alice", 1, ". good")] @?= []
-            wakes [("nammu", 0, "nine sacks"), ("alice", 1, "...good")] @?= ["nammu"]
         , testCase "what is said to somebody wakes nobody else, nor does what its sender says right after" do
             let wakes = wokenAfter ["nammu", "enki"]
             wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@bob look")] @?= []
             wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@bob look"), ("alice", 1.5, "so many")] @?= []
             wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@bob look"), ("alice", 3, "so many")] @?= ["nammu"]
             wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@enki look"), ("enki", 1.2, "I see"), ("alice", 1.4, "so many")] @?= ["enki"]
-        , testCase "what is said to nobody wakes the agent at once, unless a turn has read it" $
+        , testCase "the next message wakes the agent a day after its words, with what was said shortly before, unless a turn reads it or it begins with a dot" $
             withLedger \ledger -> do
-                start <- getCurrentTime
-                let after seconds = addUTCTime seconds start
-                    write mark = Kushim.transact ledger . Kushim.extend mark
-                    mirrored = void . write "nammu/discord"
-                    says seconds event = let this = recorded (at' (after seconds) event) in mirrored this >> void (write "nammu" this)
-                    wakes seconds = map (.message) <$> Kushim.transact ledger (Discord.followUps (10 * 60) "nammu" (after seconds))
-                    asked = now >>= \at -> void (write "nammu" (request at "claude" Low [] 0 []))
-                mirrored (recorded (at' (after 0) (own 1 0)))
-                says 5 (said 2 0 "the barley")
-                wakes 5 >>= (@?= [MessageID 2])
-                says 20 (said 3 0 "came")
-                wakes 20 >>= (@?= [MessageID 3])
-                wakes 601 >>= (@?= [])
-                asked
-                wakes 20 >>= (@?= [])
-                says 40 (said 4 0 "and wheat")
-                -- it isn't on the agent's branch yet
-                mirrored (recorded (at' (after 41) (said 5 0 "and rye")))
-                wakes 60 >>= (@?= [])
-        , testCase "an agent that nobody called is told so, and isn't seen typing" $
+                let day = 24 * 60
+                    toBob = (said 2 (day - 10) "@bob, hello"){what = Said{text = "@bob, hello", answers = Nothing, forwarded = False, pings = False, addressed = True, attachments = []}}
+                mapM_ (mirrored ledger) [own 1 0, toBob, said 3 day "good morning"]
+                following ledger \until' -> do
+                    woke <- until' 4
+                    map (.event.kind) woke @?= ["discord", "discord", "uncalled", ".woken"]
+                    map ((.message) . snd) (happened woke) @?= map MessageID [2, 3]
+                    fmap (.message) <$> Kushim.transact ledger (Kushim.lookup "nammu" >>= mapM_ Kushim.at >> Discord.workingFor) >>= (@?= Nothing)
+                    -- the request that is to come reads it
+                    mirrored ledger (said 4 (day + 1) "nine sacks")
+                    _ <- until' 5
+                    asked ledger
+                    mirrored ledger (said 5 (day + 2) ". of barley")
+                    _ <- until' 7
+                    threadDelay 500_000
+                    map (.event.kind) . drop 4 <$> until' 7 >>= (@?= ["discord", ".request", "discord"])
+                    mirrored ledger (said 6 (day + 3) "and wheat")
+                    map (.event.kind) . drop 7 <$> until' 10 >>= (@?= ["discord", "uncalled", ".woken"])
+        , testCase "the first message of a thread on the agent's words is the next after them" $
             withLedger \ledger -> do
-                time <- getCurrentTime
-                let write mark = void . Kushim.transact ledger . Kushim.extend mark
-                    ago seconds = recorded . at' (addUTCTime (negate seconds) time)
-                    Agent start = Discord.wakeAfterSpeaking (10 * 60) "nammu"
-                    onIt reading = Kushim.lookup "nammu" >>= mapM_ Kushim.at >> reading
-                write "nammu/discord" (ago 30 (own 1 0))
-                mapM_ (`write` ago 20 (said 2 0 "good")) ["nammu/discord", "nammu"]
-                withAsync (start ledger) \_ -> do
-                    found <- timeout 20_000_000 (Kushim.transact ledger (onIt (Kushim.query (ofKind ".woken")) >>= \wakes -> if null wakes then Kushim.retry else map (.event.kind) <$> Kushim.query mempty))
-                    found @?= Just ["discord", "uncalled", ".woken"]
-                    fmap (.message) <$> Kushim.transact ledger (onIt Discord.workingFor) >>= (@?= Nothing)
+                let goats = Channel{id = ChannelID 11, name = "#goats", server = Just (GuildID 1), within = Just "#general"}
+                    opening = (saidIn goats (person "alice" Human) 12 600 ""){what = Said{text = "", answers = Just Answered{message = MessageID 11, by = Just (person "nammu" You), text = Just "mine"}, forwarded = False, pings = False, addressed = False, attachments = []}}
+                mapM_ (mirrored ledger) [own 11 0, said 1 1 "@bob", opening, saidIn goats (person "alice" Human) 13 600.1 "who feeds them?"]
+                following ledger \until' -> do
+                    -- the one in the channel too
+                    woke <- until' 4
+                    map ((.message) . snd) (happened woke) @?= map MessageID [1, 13]
+                    length (filter ((== ".woken") . (.event.kind)) woke) @?= 1
         , testCase "a message is worked on until the turn that it began is over, whatever else wakes the agent" $
             withLedger \ledger -> do
                 at <- now
@@ -295,6 +287,19 @@ tests =
 withLedger :: (Ledger -> IO a) -> IO a
 withLedger action = withSystemTempDirectory "discord" \directory -> Kushim.withLedger (directory </> "ledger.db") action
 
+mirrored :: Ledger -> Event -> IO ()
+mirrored ledger = void . Kushim.transact ledger . Kushim.extend "nammu/discord" . recorded
+
+asked :: Ledger -> IO ()
+asked ledger = now >>= \at -> void (Kushim.transact ledger (Kushim.extend "nammu" (request at "claude" Low [] 0 [])))
+
+-- | Has the agent hear its mirror and wake on what is next, with a wait until its branch has so many events.
+following :: Ledger -> ((Int -> IO [Entry]) -> IO a) -> IO a
+following ledger action = withAsync (start ledger) \_ -> action \count ->
+    timeout 20_000_000 (Kushim.transact ledger (Kushim.lookup "nammu" >>= maybe Kushim.retry Kushim.at >> Kushim.query mempty >>= \entries -> if length entries < count then Kushim.retry else pure entries)) >>= maybe (assertFailure "it isn't there") pure
+  where
+    Agent start = (Discord.passing (20 * 60) calls <> Discord.wakeOnNext) "nammu"
+
 calls :: Event -> Bool
 calls = Discord.names "Nammu"
 
@@ -304,7 +309,7 @@ heard happenings = [fromIntegral number | (index, event) <- zip [0 ..] happening
 
 -- | Which of the agents the last message wakes, each by its own mirror. What begins with an @\@@ is to somebody.
 wokenAfter :: [Text] -> [(Text, NominalDiffTime, Text)] -> [Text]
-wokenAfter agents talk = [agent | agent <- agents, this : past <- [reverse (zipWith (seenBy agent) [1 ..] talk)], not (isBy agent this), Discord.followsOwn (10 * 60) (zonedTimeToUTC this.at) (reverse past) this]
+wokenAfter agents talk = [agent | agent <- agents, this : past <- [reverse (zipWith (seenBy agent) [1 ..] talk)], not (isBy agent this), Discord.isNext past this]
   where
     isBy agent event = fmap (.name) event.by == Just agent
     seenBy agent number (name, minutes, text) =

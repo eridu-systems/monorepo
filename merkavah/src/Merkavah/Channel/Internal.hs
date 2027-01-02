@@ -5,6 +5,7 @@ module Merkavah.Channel.Internal (
     Message (..),
     copyFrom,
     wakeWhen,
+    wakeOnNext,
     mentions,
     isIn,
 
@@ -31,7 +32,7 @@ module Merkavah.Channel.Internal (
 
 import Codec.Serialise (Serialise)
 import Control.Exception (Exception, Handler (..), IOException, catches, displayException)
-import Control.Monad (filterM, forever, guard, unless, void, when)
+import Control.Monad (filterM, forever, guard, unless, void, when, zipWithM)
 import Data.Char (isAlphaNum, isHexDigit)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (for_, toList, traverse_)
@@ -53,7 +54,8 @@ import Merkavah.Agent hiding (wakeWhen)
 import Merkavah.Agent qualified as Agent
 import Merkavah.Event
 import Merkavah.Feed.Source qualified as Source
-import Merkavah.Listening (About (..), deaf, hasOpened, hasRead, missed, newestFifty, passedOn, sinceRead, stretch)
+import Merkavah.Listening (About (..), asNext, deaf, hasOpened, hasRead, missed, newestFifty, passedOn, sinceRead, stretch)
+import Merkavah.Listening qualified as Listening
 import Merkavah.Moment (Moment, instant, now, sleep)
 import Merkavah.Pointing (carried, missing, nowhere, pointed)
 import Merkavah.Run (withOwnLedger)
@@ -80,7 +82,7 @@ address served channel = served.name <> "/" <> channel.name
 placeOf :: Served -> Mark -> Text
 placeOf served channel = channel.name <> " on " <> served.name
 
--- | Has the agent hear what concerns it on the ledger: what calls it, on any mark, with what was said on that line for so long before, and what is said there for so long after that or after its own words, and what is said right off its own messages (`react`). It hears each once and in order, from the first time that this runs on. A ledger that can't be reached is tried again each minute.
+-- | Has the agent hear what concerns it on the ledger: what calls it or comes right after its own words, on any mark, with what was said on that line for so long before, and what is said there for so long after that or after its own words, and what is said right off its own messages (`react`). It hears each once and in order, from the first time that this runs on. A ledger that can't be reached is tried again each minute.
 copyFrom :: Served -> NominalDiffTime -> (Entry -> Bool) -> Mark -> Agent
 copyFrom served window calls branch = Agent \ledger -> do
     let trying failures = do
@@ -122,34 +124,43 @@ copying source served window calls branch = Agent \ledger -> do
     withStream (arriving (ofKind "said") source start) \stream -> forever do
         next <- stream.next
         for_ next \entry -> do
-            (passed, unheard) <- Kushim.transact source do
+            (isNow, passed, unheard) <- Kushim.transact source do
                 own <- listToMaybe <$> marksOf entry.ref
                 place <- maybe (channelOf entry) (pure . Just) own
                 isToOwn <- any isOwn <$> traverse Kushim.get (saidOff entry)
                 Kushim.at entry.ref
                 past <- linePast entry
-                let concerning = passedOn window about past entry
+                -- what is said off a message and on no mark is next to nothing
+                let withNext before one = (,one) <$> if null own then pure False else isNext before one
+                before <- zipWithM withNext (Nothing : map Just past) past
+                this <- withNext (listToMaybe (reverse past)) entry
+                let concerning = map snd (passedOn window about before this)
                     passed = [one | one <- if null concerning && isToOwn then [entry] else concerning, not (isOwn one)]
-                pure (map (place,) passed, [channel | null passed, not (isOwn entry), channel <- toList own])
+                pure (fst this && not (calls entry), map (place,) passed, [channel | null passed, not (isOwn entry), channel <- toList own])
             -- a file and what is answered may be on another line, so they are looked for where none has been chosen
             (messages, along) <- Kushim.transact source (hearing served passed)
             Kushim.transact ledger do
                 bring along
-                traverse_ (Kushim.extend branch . (.event)) messages
+                for_ messages \message -> Kushim.extend branch (if isNow && message.ref == entry.ref then asNext message.event else message.event)
                 for_ unheard \channel -> missed branch (placeOf served channel) (heard (address served channel) Nothing entry entry.event.text)
                 reached entry.ref
   where
-    about entry = About{message = entry.ref, at = maybe (UTCTime (ModifiedJulianDay 0) 0) instant (timeOf entry), isSaid = True, isOwn = isOwn entry, calls = calls entry}
+    about (isNow, entry) = About{message = entry.ref, at = timeIn entry, isSaid = True, isOwn = isOwn entry, calls = isNow || calls entry}
+    timeIn entry = maybe (UTCTime (ModifiedJulianDay 0) 0) instant (timeOf entry)
     isOwn entry = known "by" entry == Just branch.name
-    -- what was said on the line before it, for twice as long as the window
+    -- whether it comes right after the agent's own words, given what it comes after, and is to nobody else
+    isNext before entry
+        | any isOwn before, not (isOwn entry || namesSomebody entry) = all isOwn <$> foldMap (Kushim.query . ofRef) (linked "answers" entry)
+        | otherwise = pure False
+    -- what was said on the line before it, for twice as long as the window, and the last before that
     linePast entry = pagesTo entry.ref
       where
         pagesTo ref = do
             page <- filter ((/= ref) . (.ref)) <$> Kushim.query (Kushim.newest 101 (Kushim.upTo ref <> ofKind "said"))
-            let within = filter (\one -> (about entry).at `diffUTCTime` (about one).at < 2 * window) page
+            let (earlier, within) = span (\one -> timeIn entry `diffUTCTime` timeIn one >= 2 * window) page
             case page of
-                oldest : _ | length within == length page -> (<> within) <$> pagesTo oldest.ref
-                _ -> pure within
+                oldest : _ | null earlier -> (<> within) <$> pagesTo oldest.ref
+                _ -> pure (take 1 (reverse earlier) <> within)
 
 -- | The events that meet the condition after the one on the ledger, on whichever mark or none, as they arrive.
 arriving :: Where -> Ledger -> Maybe Ref -> Source Entry
@@ -210,6 +221,10 @@ mentions name entry = or [not (Text.any isAlphaNum (Text.take 1 after)) | (_, ca
   where
     plain = Text.replace "-" " " . Text.toCaseFold
 
+-- | Whether the message has a name after an @\@@.
+namesSomebody :: Entry -> Bool
+namesSomebody entry = or [not (Text.any isAlphaNum (Text.takeEnd 1 before)) && Text.any isAlphaNum (Text.take 1 (Text.drop 1 after)) | (before, after) <- Text.breakOnAll "@" entry.event.text]
+
 -- | Whether the message was heard in the channel, as for one between two, where each is for the other: @wakeWhen (isIn (ledgerOf "alice-nammu") "main")@.
 isIn :: Served -> Mark -> Entry -> Bool
 isIn served channel entry = known "in" entry == Just (address served channel)
@@ -217,6 +232,10 @@ isIn served channel entry = known "in" entry == Just (address served channel)
 -- | Has the agent act at once on each message that calls it, but for one that begins with a dot.
 wakeWhen :: (Entry -> Bool) -> Mark -> Agent
 wakeWhen calls = Agent.wakeWhen "heard" (\entry -> calls entry && not (isDeferred entry.event.text))
+
+-- | Has the agent act on a message right after its own words, in a channel or a fork from it, that is to nobody else.
+wakeOnNext :: Mark -> Agent
+wakeOnNext = Listening.wakeOnNext "heard"
 
 -- | Says the text, which is Markdown, in the channel, as the agent on the branch. The files that it shows are in the agent's ledger. A name after an @\@@ addresses its owner.
 say :: Ledger -> Mark -> Served -> Mark -> Text -> IO ()

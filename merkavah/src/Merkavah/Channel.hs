@@ -4,6 +4,7 @@
 -- >     conversation …
 -- >         <> unlessForked (Channel.copyFrom board (20 * 60) (Channel.mentions "Nammu"))
 -- >         <> Channel.wakeWhen (Channel.mentions "Nammu")
+-- >         <> Channel.wakeOnNext
 -- >   where
 -- >     board = Channel.ledgerOf "board"
 --
@@ -13,6 +14,7 @@ module Merkavah.Channel (
     ledgerOf,
     copyFrom,
     wakeWhen,
+    wakeOnNext,
     mentions,
     isIn,
     channels,
