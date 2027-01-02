@@ -17,7 +17,7 @@ import Merkavah.Discord.Name (nameOf)
 import Merkavah.Event hiding (told)
 import Merkavah.Event qualified
 import Merkavah.Inference (Call (..), Message (..))
-import Merkavah.Me (meOn)
+import Merkavah.Me (meOn, mustKnow)
 import Merkavah.Memory.Search
 import Merkavah.Moment (Moment (..))
 import Merkavah.Run (fork)
@@ -135,6 +135,12 @@ tests =
         , testCase "but a ledger with nothing in it yet is quiet, as a new agent's is before its first word" $
             withSystemTempDirectory "search" \directory -> Kushim.withLedger (directory </> "ledger.db") \ledger ->
                 search (meOn ledger "nammu") "tariff" >>= (@?= [])
+        , testCase "and an agent is refused a ledger that has never heard of its branch, as a session puts the two together from its surroundings" $
+            withSystemTempDirectory "search" \directory -> Kushim.withLedger (directory </> "ledger.db") \ledger -> do
+                Kushim.transact ledger (Kushim.append Nothing (newEvent ".started-in" [] "") >>= Kushim.mark "nammu/process")
+                mustKnow ledger "nammu"
+                refused <- try (mustKnow ledger "enlil")
+                either (\error' -> assertBool (show error') ("enlil" `Text.isInfixOf` Text.pack (show (error' :: IOException)))) (const (assertFailure "a branch that isn't there was allowed")) refused
         , testCase "and so is one where the agent's program has only started, which is what a new agent's looks like" $
             withSystemTempDirectory "search" \directory -> Kushim.withLedger (directory </> "ledger.db") \ledger -> do
                 Kushim.transact ledger (Kushim.append Nothing (newEvent ".started-in" [] "") >>= Kushim.mark "nammu/process")

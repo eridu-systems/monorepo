@@ -11,7 +11,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Kushim (Mark (..))
 import Merkavah.Artifact (Site (..))
-import Merkavah.Me (Me (..))
+import Merkavah.Me (Me (..), mustKnow)
 import Merkavah.Memory.Search (Around (..), Hit (..))
 import Merkavah.Moment (shown)
 import Merkavah.Roster (Listed (..))
@@ -26,8 +26,10 @@ import Replumb.Scope (variable)
 import System.FilePath ((</>))
 
 -- | The agent on the branch of the ledger that is here. The paths in its texts begin at a statement's directory.
+--
+-- The ledger and the branch are told it apart, by its session's surroundings, so it looks each time whether that ledger has ever heard of that branch: otherwise an agent made of one's ledger and another's branch finds nothing ever after, and speaks under a name the ledger doesn't know.
 agent :: FilePath -> Text -> Me
-agent place branch = Me{opening = withOwnLedger place, branch = Mark branch, fileAt, site}
+agent place branch = Me{opening = \action -> withOwnLedger place \ledger -> mustKnow ledger (Mark branch) >> action ledger, branch = Mark branch, fileAt, site}
   where
     site = do
         address <- text "MERKAVAH_PAGES"
