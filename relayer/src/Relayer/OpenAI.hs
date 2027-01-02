@@ -65,7 +65,7 @@ models manager endpoint =
 calling :: HTTP.Manager -> Endpoint -> Text -> (HTTP.Request -> HTTP.Request) -> (HTTP.Response HTTP.BodyReader -> IO (Either Session.Failure a)) -> IO (Either Session.Failure a)
 calling manager endpoint path change answered = case HTTP.parseRequest (Text.unpack (endpoint.baseURL <> path)) of
     Nothing -> pure (Left (Session.Broken ("not a URL: " <> endpoint.baseURL)))
-    Just request -> API.send manager endpoint.baseURL (change request{HTTP.requestHeaders = [("authorization", "Bearer " <> key) | Just key <- [endpoint.key]]}) answered
+    Just request -> API.send manager endpoint.baseURL (const (pure ())) (change request{HTTP.requestHeaders = [("authorization", "Bearer " <> key) | Just key <- [endpoint.key]]}) answered
 
 -- | Whether an error says that the request has the encrypted reasoning of another organisation, as when a conversation comes from another account.
 refusesReasoning :: ByteString -> Bool

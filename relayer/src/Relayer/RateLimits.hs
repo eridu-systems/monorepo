@@ -1,4 +1,4 @@
--- | The subscription's usage windows as Claude Code last reported them (its @rate_limit_event@ lines), by the names @5h@, @7d@ and @overage@.
+-- | A subscription's usage windows as last reported (by Claude Code in its @rate_limit_event@ lines), by the names @5h@, @7d@ and @overage@.
 --
 -- Meant to be imported qualified, as @RateLimits@.
 module Relayer.RateLimits (

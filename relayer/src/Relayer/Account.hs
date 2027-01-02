@@ -58,6 +58,7 @@ import Relayer.Dialect (Dialect (..))
 import Relayer.Facts qualified as Facts
 import Relayer.OpenAI qualified as OpenAI
 import Relayer.Prefix qualified as Prefix
+import Relayer.RateLimits qualified as RateLimits
 import Relayer.Sessions qualified as Sessions
 import System.Directory qualified as Directory
 import System.FilePath ((</>))
@@ -66,11 +67,11 @@ import System.FilePath ((</>))
 data Models = Listed (Map.Map Text Facts.Facts) | Prefixed Text
     deriving (Eq, Show)
 
--- | What an account runs on. A CLI account keeps its login and its sessions in its state directory (by default @accounts/NAME@ of the server's) and may run another executable than the server's; an API is asked at the base URL, with its key if it has one, in the dialects it speaks, and has the credit in dollars that its key was given, if that is known. A ChatGPT account asks the API at the base URL (by default OpenAI's) with the login of its file ("Relayer.ChatGPT.Login").
+-- | What an account runs on. A CLI account keeps its login and its sessions in its state directory (by default @accounts/NAME@ of the server's) and may run another executable than the server's; an API is asked at the base URL, with its key if it has one, in the dialects it speaks, and has the credit in dollars that its key was given, if that is known. A ChatGPT account asks the API at the base URL (by default Codex's) with the login of its file, renewed at the issuer (by default OpenAI) ("Relayer.ChatGPT.Login").
 data Source
     = ClaudeCodeSource {stateDirectory :: Maybe FilePath, command :: Maybe FilePath, oauthTokenFile :: Maybe FilePath}
     | AntigravitySource {stateDirectory :: Maybe FilePath, command :: Maybe FilePath}
-    | ChatGPTSource {loginFile :: FilePath, baseUrl :: Text}
+    | ChatGPTSource {loginFile :: FilePath, baseUrl :: Text, issuer :: Text}
     | APISource {speaks :: [Dialect], baseUrl :: Text, keyFile :: Maybe FilePath, creditUsd :: Maybe Double}
     deriving (Eq, Show)
 
@@ -89,7 +90,7 @@ instance Aeson.FromJSON Description where
         source <- case kind of
             "claude-code" -> ClaudeCodeSource <$> account .:? "stateDirectory" <*> account .:? "command" <*> account .:? "oauthTokenFile"
             "agy" -> AntigravitySource <$> account .:? "stateDirectory" <*> account .:? "command"
-            "chatgpt" -> ChatGPTSource <$> account .: "loginFile" <*> account .:? "baseUrl" .!= Login.resource
+            "chatgpt" -> ChatGPTSource <$> account .: "loginFile" <*> account .:? "baseUrl" .!= ChatGPT.codex <*> account .:? "issuer" .!= Login.openAI
             "api-key" -> APISource [Messages] <$> account .: "baseUrl" <*> (Just <$> account .: "keyFile") <*> (Just <$> account .: "creditUsd")
             "openai" -> APISource [Responses, ChatCompletions] <$> account .:? "baseUrl" .!= "https://api.openai.com/v1" <*> (Just <$> account .: "keyFile") <*> account .:? "creditUsd"
             "chat-completions" -> APISource [ChatCompletions] <$> account .: "baseUrl" <*> account .:? "keyFile" <*> account .:? "creditUsd"
@@ -141,7 +142,7 @@ keyOf = \case
 -- | What an account's requests go through: the sessions of a CLI, the login of a ChatGPT plan with the API it is for, or an API with the names of the models it has, if it is one that says so.
 data Live
     = Subscription {configuration :: Configuration, sessions :: Sessions.Sessions}
-    | Plan {login :: Login.Login, baseURL :: Text}
+    | Plan {login :: Login.Login, baseURL :: Text, rateLimits :: IORef.IORef RateLimits.Windows}
     | API {speaks :: [Dialect], baseURL :: Text, keyFile :: Maybe FilePath, creditUsd :: Maybe Double, catalog :: Maybe (STM.TVar (Set.Set Text))}
 
 data Standing = Standing {measured :: Map.Map Text (Map.Map Text Double), outlay :: Double}
@@ -188,7 +189,7 @@ open server description = do
     live <- case description.source of
         ClaudeCodeSource{stateDirectory, command, oauthTokenFile} -> subscription ClaudeCode stateDirectory command oauthTokenFile
         AntigravitySource{stateDirectory, command} -> subscription Antigravity stateDirectory command Nothing
-        ChatGPTSource{loginFile, baseUrl} -> (\login -> Plan{login, baseURL = baseUrl}) <$> Login.open loginFile
+        ChatGPTSource{loginFile, baseUrl, issuer} -> (\login -> Plan{login, baseURL = baseUrl, rateLimits}) <$> Login.open loginFile issuer
         APISource{speaks, baseUrl, keyFile, creditUsd} -> do
             catalog <- if Messages `elem` speaks then pure Nothing else Just <$> STM.newTVarIO mempty
             pure API{speaks, baseURL = Text.dropWhileEnd (== '/') baseUrl, keyFile, creditUsd, catalog}
@@ -214,10 +215,11 @@ data Reading = Reading {utilization :: Double, reset :: Maybe Double}
 
 readings :: Account -> IO (Map.Map Text Reading)
 readings account = case account.live of
-    Subscription{configuration} -> Map.map (\(utilization, reset) -> Reading utilization (Just reset)) <$> IORef.readIORef configuration.rateLimits
-    -- OpenAI doesn't tell an app what is left of the plan.
-    Plan{} -> pure mempty
+    Subscription{configuration} -> told configuration.rateLimits
+    Plan{rateLimits} -> told rateLimits
     API{creditUsd} -> (\standing -> foldMap (\credit -> Map.singleton "credit" (Reading (standing.outlay / credit) Nothing)) creditUsd) <$> STM.readTVarIO account.standing
+  where
+    told = fmap (Map.map (\(utilization, reset) -> Reading utilization (Just reset))) . IORef.readIORef
 
 -- | What an account stands at for a model: the room it has left in tokens of the model, the least that a window it has measured (the fraction of the window that a token takes) leaves, and the tokens an hour that it takes back, the least that a window refills at (a window is capacity over length). Both are unknown until a window has been measured (a key's prices stand in for the measure until then, and a key takes nothing back).
 data Snapshot = Snapshot {facts :: Facts.Facts, room :: Maybe Double, refill :: Maybe Double}
@@ -287,8 +289,7 @@ finish account begun model facts answered = do
                 price = usage.dollars <|> (`Facts.cost` usage) <$> facts.prices
             Monad.when (tokens > 0) case account.live of
                 API{creditUsd} -> Monad.forM_ ((,) <$> price <*> creditUsd) \(dollars, credit) -> sample account model "credit" (dollars / credit / tokens)
-                Plan{} -> pure ()
-                Subscription{} -> Monad.unless crowded $ Monad.forM_ (Map.toList after) \(window, reading) -> do
+                _ -> Monad.unless crowded $ Monad.forM_ (Map.toList after) \(window, reading) -> do
                     pending <- STM.atomically (Map.findWithDefault 0 (model, window) <$> STM.readTVar account.pending)
                     let moved = reading.utilization - maybe reading.utilization (.utilization) (Map.lookup window begun.before)
                         remaining

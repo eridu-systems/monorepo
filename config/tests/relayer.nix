@@ -22,16 +22,16 @@ let
         emit(type="result", subtype="success", is_error=False, result="", session_id="fake")
   '';
   openai = pkgs.writers.writePython3Bin "openai" { doCheck = false; } ''
-    import http.server, json
+    import base64, http.server, json
 
     class OpenAI(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
             self.rfile.read(int(self.headers["content-length"]))
-            renewing = self.path == "/api/accounts/oauth/token"
+            renewing = self.path == "/oauth/token"
             self.send_response(200 if renewing else 500)
             self.end_headers()
             if renewing:
-                self.wfile.write(json.dumps({"access_token": "new", "refresh_token": "new-refresh", "expires_in": 3600, "scope": ""}).encode())
+                self.wfile.write(json.dumps({"access_token": "new." + base64.urlsafe_b64encode(b'{"exp":4102444800}').decode().rstrip("=") + ".s", "refresh_token": "new-refresh"}).encode())
 
     http.server.HTTPServer(("127.0.0.1", 8300), OpenAI).serve_forever()
   '';
@@ -66,8 +66,9 @@ pkgs.testers.runNixOSTest {
               name = "chatgpt";
               kind = "chatgpt";
               modelPrefix = "gpt-";
-              loginFile = "/data/relayer/chatgpt/login";
+              loginFile = "/data/relayer/chatgpt/auth.json";
               baseUrl = "http://127.0.0.1:8300";
+              issuer = "http://127.0.0.1:8300";
             }
           ];
         };
@@ -78,7 +79,7 @@ pkgs.testers.runNixOSTest {
       };
     };
   testScript = ''
-    import json
+    import base64, json
 
     def ask(model="claude-test"):
         body = json.dumps({"model": model, "max_tokens": 10, "messages": [{"role": "user", "content": "ping"}]})
@@ -107,13 +108,14 @@ pkgs.testers.runNixOSTest {
         answered_by("token-2", "/var/lib/relayer/accounts/goat")
 
     with subtest("a ChatGPT login is renewed in its file, which relayer alone reads"):
-        login = json.dumps({"issuer": "http://127.0.0.1:8300", "clientID": "c", "hostID": "h", "accessToken": "old", "refreshToken": "old-refresh", "expires": "2020-01-01T00:00:00Z"})
-        machine.succeed(f"echo '{login}' | install -m 0600 -o relayer -g relayer /dev/stdin /data/relayer/chatgpt/login")
+        expired = "old." + base64.urlsafe_b64encode(b'{"exp":0}').decode().rstrip("=") + ".s"
+        login = json.dumps({"tokens": {"access_token": expired, "refresh_token": "old-refresh", "account_id": "account"}})
+        machine.succeed(f"echo '{login}' | install -m 0600 -o relayer -g relayer /dev/stdin /data/relayer/chatgpt/auth.json")
         machine.wait_for_open_port(8300)
         ask("gpt-test")
-        renewed = json.loads(machine.succeed("cat /data/relayer/chatgpt/login"))
-        assert (renewed["accessToken"], renewed["refreshToken"]) == ("new", "new-refresh"), renewed
-        assert machine.succeed("stat -c '%a %U' /data/relayer/chatgpt/login").strip() == "600 relayer"
+        renewed = json.loads(machine.succeed("cat /data/relayer/chatgpt/auth.json"))["tokens"]
+        assert (renewed["access_token"].split(".")[0], renewed["refresh_token"]) == ("new", "new-refresh"), renewed
+        assert machine.succeed("stat -c '%a %U' /data/relayer/chatgpt/auth.json").strip() == "600 relayer"
 
     with subtest("the operator's smoke check reaches the service"):
         machine.succeed("relayer-smoke login >&2")

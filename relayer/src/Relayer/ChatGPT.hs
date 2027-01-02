@@ -1,7 +1,8 @@
--- | OpenAI's models on the plan of a ChatGPT login ("Relayer.ChatGPT.Login"), by the Responses API: no CLI runs and no session is held, as each request has the whole conversation.
+-- | OpenAI's models on the plan of a ChatGPT login ("Relayer.ChatGPT.Login"), by the Responses API that Codex asks: no CLI runs and no session is held, as each request has the whole conversation.
 --
 -- Meant to be imported qualified, as @ChatGPT@.
 module Relayer.ChatGPT (
+    codex,
     respond,
     model,
     models,
@@ -12,13 +13,17 @@ import Data.Aeson ((.:), (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Aeson.Key
 import Data.Aeson.Types qualified as Aeson.Types
+import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as ByteString.Lazy
+import Data.CaseInsensitive qualified as CaseInsensitive
+import Data.Map.Strict qualified as Map
 import Data.Maybe qualified as Maybe
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import Data.UUID qualified as UUID
 import Network.HTTP.Client qualified as HTTP
+import Network.HTTP.Types qualified as HTTP
 import Relayer.ChatGPT.Login qualified as Login
 import Relayer.Messages qualified as Messages
 import Relayer.Messages.Event qualified as Event
@@ -26,12 +31,17 @@ import Relayer.OpenAI.API qualified as API
 import Relayer.OpenAI.Responses.Request qualified as Request
 import Relayer.OpenAI.Responses.Response qualified as Response
 import Relayer.Prefix qualified as Prefix
+import Relayer.RateLimits qualified as RateLimits
 import Relayer.Session qualified as Session
 
--- | Answers the request from the API at the base URL, passing on the model's events as they come. An event may have been passed on before a failure.
-respond :: HTTP.Manager -> Text -> Login.Login -> Messages.Request -> (Event.Event -> IO ()) -> IO (Either Session.Failure Session.Outcome)
-respond manager baseURL login request emit =
-    calling manager baseURL login "/responses" asked (API.listen emit (Response.begin request.model))
+-- | The API that a login is for.
+codex :: Text
+codex = "https://chatgpt.com/backend-api/codex"
+
+-- | Answers the request from the API at the base URL, passing on the plan's usage windows and the model's events as they come. An event may have been passed on before a failure.
+respond :: HTTP.Manager -> Text -> Login.Login -> (RateLimits.Windows -> IO ()) -> Messages.Request -> (Event.Event -> IO ()) -> IO (Either Session.Failure Session.Outcome)
+respond manager baseURL login report request emit =
+    calling manager baseURL login (report . windowsOf) "/responses" asked (API.listen emit (Response.begin request.model))
   where
     asked initial =
         initial
@@ -41,6 +51,18 @@ respond manager baseURL login request emit =
             , -- With this login, OpenAI refuses a body of more than about 1 MB that isn't compressed.
               HTTP.requestBody = HTTP.RequestBodyBS (Zstd.compress 3 (ByteString.Lazy.toStrict (Aeson.encode (Request.body request))))
             }
+
+-- | The usage windows that an answer's headers tell.
+windowsOf :: HTTP.ResponseHeaders -> RateLimits.Windows
+windowsOf headers = Map.fromList (Maybe.mapMaybe window ["primary", "secondary"])
+  where
+    window place = do
+        name <- number place "window-minutes" >>= (`lookup` [(300, "5h"), (10080, "7d")])
+        used <- number place "used-percent"
+        reset <- number place "reset-at"
+        pure (name, (used / 100, reset))
+    number :: ByteString -> ByteString -> Maybe Double
+    number place name = lookup (CaseInsensitive.mk ("x-codex-" <> place <> "-" <> name)) headers >>= Aeson.decodeStrict
 
 -- | What OpenAI says of a model for this login, as the Messages API's @GET /v1/models/ID@ says it: the context window that the plan has unless asked for a longer one, which costs more, and the efforts.
 model :: HTTP.Manager -> Text -> Login.Login -> Text -> IO (Either Session.Failure Aeson.Value)
@@ -59,15 +81,15 @@ models manager baseURL login = fmap (Maybe.mapMaybe (Aeson.Types.parseMaybe (Aes
 
 listed :: HTTP.Manager -> Text -> Login.Login -> IO (Either Session.Failure [Aeson.Value])
 listed manager baseURL login =
-    calling manager baseURL login "/models" id \response -> do
+    calling manager baseURL login (const (pure ())) "/models" id \response -> do
         body <- HTTP.brConsume response.responseBody
         pure (maybe (Left (Session.Broken "the answer has no models")) Right (Aeson.decode (ByteString.Lazy.fromChunks body) >>= Aeson.Types.parseMaybe (Aeson.withObject "list" (.: "models"))))
 
--- | Calls the API's endpoint with the login's token.
-calling :: HTTP.Manager -> Text -> Login.Login -> Text -> (HTTP.Request -> HTTP.Request) -> (HTTP.Response HTTP.BodyReader -> IO (Either Session.Failure a)) -> IO (Either Session.Failure a)
-calling manager baseURL login path change answered =
-    Login.token manager login >>= \case
+-- | Calls the API's endpoint with the login's token, and shows the function the answer's headers.
+calling :: HTTP.Manager -> Text -> Login.Login -> (HTTP.ResponseHeaders -> IO ()) -> Text -> (HTTP.Request -> HTTP.Request) -> (HTTP.Response HTTP.BodyReader -> IO (Either Session.Failure a)) -> IO (Either Session.Failure a)
+calling manager baseURL login seen path change answered =
+    Login.access manager login >>= \case
         Left why -> pure (Left why)
-        Right token -> do
+        Right Login.Access{token, accountID} -> do
             request <- change <$> HTTP.parseRequest (Text.unpack (baseURL <> path))
-            API.send manager "OpenAI" request{HTTP.requestHeaders = ("authorization", "Bearer " <> Text.Encoding.encodeUtf8 token) : request.requestHeaders} answered
+            API.send manager "OpenAI" seen request{HTTP.requestHeaders = [("authorization", "Bearer " <> Text.Encoding.encodeUtf8 token), ("chatgpt-account-id", Text.Encoding.encodeUtf8 accountID), ("originator", "eridu-relayer")] <> request.requestHeaders} answered

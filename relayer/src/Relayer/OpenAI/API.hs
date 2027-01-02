@@ -31,15 +31,15 @@ import Relayer.Messages.Event qualified as Event
 import Relayer.SSE qualified as SSE
 import Relayer.Session qualified as Session
 
--- | Sends the request to the API of that name and reads an answer that succeeded.
-send :: HTTP.Manager -> Text -> HTTP.Request -> (HTTP.Response HTTP.BodyReader -> IO (Either Session.Failure a)) -> IO (Either Session.Failure a)
-send manager name request answered =
-    Exception.try (HTTP.withResponse request{HTTP.requestHeaders = ("user-agent", userAgent) : request.requestHeaders} manager received) >>= \case
+-- | Sends the request to the API of that name, shows the function the headers of any answer, and reads one that succeeded.
+send :: HTTP.Manager -> Text -> (HTTP.ResponseHeaders -> IO ()) -> HTTP.Request -> (HTTP.Response HTTP.BodyReader -> IO (Either Session.Failure a)) -> IO (Either Session.Failure a)
+send manager name seen request answered =
+    Exception.try (HTTP.withResponse request{HTTP.requestHeaders = ("user-agent", userAgent) : request.requestHeaders} manager (\response -> seen response.responseHeaders >> received response)) >>= \case
         Right result -> pure (Bifunctor.first named result)
         Left (HTTP.HttpExceptionRequest _ why) -> pure (Left (Session.Broken (name <> " can't be reached: " <> Text.pack (show why))))
         Left (HTTP.InvalidUrlException _ why) -> pure (Left (Session.Broken (Text.pack why)))
   where
-    userAgent = "relayer/0.1.0.0"
+    userAgent = "eridu-relayer/0.1.0.0"
     received response
         | HTTP.statusIsSuccessful response.responseStatus = answered response
         | otherwise = do
@@ -93,9 +93,8 @@ failureOf value = case Aeson.Types.parseMaybe errorOf value of
     Just (code, message) -> maybe (Session.Broken message) (`rejected` message) (code >>= status)
   where
     status code
-        | code `elem` ["context_length_exceeded", "invalid_prompt", "subscription_sharing_unsupported_capability"] = Just 400
+        | code `elem` ["context_length_exceeded", "invalid_prompt"] = Just 400
         | "limit_exceeded" `Text.isSuffixOf` code = Just 429
-        | code == "subscription_sharing_user_not_eligible" = Just 403
         | code `elem` ["401", "402", "403", "429"] = Just (read (Text.unpack code))
         | otherwise = Nothing
 

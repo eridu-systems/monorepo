@@ -155,7 +155,7 @@ reminded text = Text.intercalate "\n" ["<system-reminder>", text, "</system-remi
 
 -- | Whether the model, by its name, takes files that aren't pictures, such as sound.
 takesFiles :: Text -> Bool
-takesFiles model = "gemini" `Text.isInfixOf` Text.toLower model
+takesFiles model = "gemini" `Text.isInfixOf` Text.toLower model || model == "gpt-6.3-astra"
 
 -- | The form of the thinking that an API gives for the model, by its name: Claude 3.7 gives its own, the later Claude models, Gemini and OpenAI's give a summary, and any other gives its own.
 thoughtFormOf :: Text -> ThoughtForm

@@ -49,6 +49,7 @@ import Relayer.Messages.Event qualified as Event
 import Relayer.OpenAI qualified as OpenAI
 import Relayer.OpenAI.API qualified as API
 import Relayer.Prefix qualified as Prefix
+import Relayer.RateLimits qualified as RateLimits
 import Relayer.Report qualified as Report
 import Relayer.SSE qualified as SSE
 import Relayer.Served qualified as Served
@@ -220,7 +221,7 @@ attempt server fitting candidate chain asked more = do
     ( case candidate.account.live of
             Subscription{configuration = Configuration{backend = ClaudeCode}, sessions} -> answering (Sessions.respond sessions . Messages.withoutForeign)
             Subscription{sessions} -> answering (Sessions.respond sessions)
-            Plan{login, baseURL} -> sessionless (ChatGPT.respond server.manager baseURL login)
+            Plan{login, baseURL, rateLimits} -> sessionless (ChatGPT.respond server.manager baseURL login (RateLimits.hear rateLimits))
             API{speaks, baseURL, keyFile} -> do
                 key <- Account.keyOf keyFile
                 if

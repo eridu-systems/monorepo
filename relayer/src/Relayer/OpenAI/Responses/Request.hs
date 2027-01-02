@@ -23,6 +23,7 @@ import Data.Text.Encoding qualified as Text.Encoding
 import Relayer.Messages qualified as Messages
 import Relayer.OpenAI.API (typed)
 import Relayer.OpenAI.API qualified as API
+import Relayer.OpenAI.Responses.Sounds qualified as Sounds
 import Relayer.Prefix qualified as Prefix
 
 -- | The body of the request, for a ChatGPT plan.
@@ -35,8 +36,6 @@ keyBody request =
     Aeson.object $
         shared request
             <> [reasoning request | Maybe.isJust request.effort]
-            <> ["include" .= ["reasoning.encrypted_content" :: Text]]
-            <> ["prompt_cache_key" .= conversation | Just conversation <- [Prefix.conversation request]]
             <> ["max_output_tokens" .= most | Just most <- [request.maxTokens]]
             <> ["temperature" .= temperature | Just temperature <- [request.temperature]]
             <> ["top_p" .= topP | Just topP <- [request.topP]]
@@ -56,11 +55,13 @@ reasoning request = "reasoning" .= Aeson.object (("summary" .= ("auto" :: Text))
 shared :: Messages.Request -> [Aeson.Types.Pair]
 shared request =
     [ "model" .= request.model
-    , "input" .= ([message "developer" [inputText request.system] | not (Text.null request.system)] <> concatMap items request.messages)
+    , "input" .= ([message "developer" [inputText request.system] | not (Text.null request.system)] <> concatMap items (Sounds.fitted request.messages))
     , "tools" .= map tool request.tools
     , "store" .= False
     , "stream" .= True
+    , "include" .= ["reasoning.encrypted_content" :: Text]
     ]
+        <> ["prompt_cache_key" .= conversation | Just conversation <- [Prefix.conversation request]]
 
 tool :: Messages.Tool -> Aeson.Value
 tool Messages.Tool{name, description, schema} = typed "function" ["name" .= name, "description" .= description, "parameters" .= schema, "strict" .= False]

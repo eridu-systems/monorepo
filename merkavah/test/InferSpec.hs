@@ -372,7 +372,7 @@ messagesTests =
                             ]
                         ]
                     )
-    , HUnit.testCase "a sound goes to a Gemini as relayer's own block, and one in a result after the results; to any other it is said to be left out" do
+    , HUnit.testCase "a sound goes to a Gemini and to GPT-6.3 Astra as relayer's own block, and one in a result after the results; to any other it is said to be left out" do
         let sound = File{mediaType = "audio/ogg", content = "OggS"}
             asked = [System [Text "a memory", sound], User [Text "look", sound], ToolCall Call{callID = "one", tool = "view", arguments = object []}, ToolResult Result{callID = "one", failed = False, output = [Text "a bee", sound]}]
             sentTo model = withAPI (Stream (anthropicText "end_turn" "ok")) \base requests -> do
@@ -380,8 +380,10 @@ messagesTests =
                 Text.pack . show . sentMessages <$> onlyRequest requests
             count text = Text.count text
         gemini <- sentTo "gemini-4-neon"
+        astra <- sentTo "gpt-6.3-astra"
         claude <- sentTo "claude-opus-5-6"
         (count "T2dnUw==" gemini, count "left out" gemini) @?= (3, 0)
+        (count "T2dnUw==" astra, count "left out" astra) @?= (3, 0)
         HUnit.assertBool (Text.unpack gemini) (not ("T2dnUw==" `Text.isInfixOf` fst (Text.breakOn "tool_result" (snd (Text.breakOn "tool_use" gemini)))) && "String \"a bee\"" `Text.isInfixOf` gemini)
         (count "T2dnUw==" claude, count "a file of type audio/ogg was left out" claude) @?= (0, 3)
     ]

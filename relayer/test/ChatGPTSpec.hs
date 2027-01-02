@@ -1,4 +1,4 @@
--- | A ChatGPT account, against a stand-in for OpenAI's login and Responses API on a local port.
+-- | A ChatGPT account, against a stand-in on a local port for OpenAI's login and for the Responses API that Codex asks.
 module ChatGPTSpec (tests) where
 
 import Codec.Compression.Zstd qualified as Zstd
@@ -6,23 +6,24 @@ import Control.Concurrent.STM qualified as STM
 import Control.Monad qualified as Monad
 import Data.Aeson ((.=))
 import Data.Aeson qualified as Aeson
+import Data.Aeson.KeyMap qualified as Aeson.KeyMap
+import Data.ByteArray.Encoding qualified as Encoding
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Builder qualified as Builder
-import Data.ByteString.Char8 qualified as ByteString.Char8
 import Data.ByteString.Lazy qualified as ByteString.Lazy
 import Data.Maybe qualified as Maybe
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
+import Data.Time.Clock.POSIX qualified as POSIX
 import Fixture
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Types qualified as HTTP
 import Network.Wai qualified as Wai
 import Network.Wai.Handler.Warp qualified as Warp
 import Relayer.Account qualified as Account
-import Relayer.ChatGPT.Login qualified as Login
-import Relayer.Configuration (Configuration (..))
 import System.FilePath ((</>))
+import System.FilePath qualified as FilePath
 import System.Posix.Files qualified as Files
 import Test.Tasty qualified as Tasty
 import Test.Tasty.HUnit ((@?=))
@@ -33,19 +34,20 @@ tests :: Tasty.TestTree
 tests =
     Tasty.testGroup
         "ChatGPT"
-        [ HUnit.testCase "after a sign-in a request is answered on the plan, under relayer's own name, and an account without its login is passed over" signedIn
-        , HUnit.testCase "a sign-in that isn't allowed, or that another page answers, writes no login" notAllowed
-        , HUnit.testCase "an access token that expires is refreshed, each time with the newest refresh token" refreshed
-        , HUnit.testCase "a login that can't be refreshed is a 401 that says to sign in" lapsed
+        [ HUnit.testCase "a request is answered on the plan of Codex's login, under relayer's own name and with nothing that wasn't asked, and an account without its login is passed over" signedIn
+        , HUnit.testCase "an access token that expires is refreshed, each time with the newest refresh token, and the rest of Codex's file stays" refreshed
+        , HUnit.testCase "a login that can't be refreshed is a 401 that says to log in" lapsed
         , HUnit.testCase "the reasoning, the words and the calls of an answer go back as they came, with the results and a picture" conversing
         , HUnit.testCase "a sound is a data URL that says what it is" hearing
+        , HUnit.testCase "when the sounds have no more room the oldest are a line of text, and so is one that is too long" crowded
+        , HUnit.testCase "the plan's usage windows are those of the answer's headers" windowed
         , HUnit.testCase "a call that is said to be running has two outputs, and the wait tool isn't declared" late
         , HUnit.testCase "a model's context window and efforts are what OpenAI says" described
         , HUnit.testCase "a limit that a stream tells before the model has said anything is a 429" limited
         ]
 
 -- | What was asked of the API: the headers and the JSON of each request, oldest first, and the refresh tokens that were used.
-data OpenAI = OpenAI {address :: Text, asked :: IO [([HTTP.Header], Aeson.Value)], refreshes :: IO [Text]}
+data OpenAI = OpenAI {address :: Text, lifetime :: Int, asked :: IO [([HTTP.Header], Aeson.Value)], refreshes :: IO [Text]}
 
 -- | Runs the action with a stand-in whose access tokens live so many seconds (and can't be refreshed if that is less than none), and which answers with the events in turn.
 withOpenAI :: Int -> [[Aeson.Value]] -> (OpenAI -> IO a) -> IO a
@@ -56,19 +58,11 @@ withOpenAI lifetime replies action = do
     let application request respond = do
             body <- ByteString.Lazy.toStrict <$> Wai.strictRequestBody request
             case Wai.pathInfo request of
-                ["api", "accounts", "oauth", "token"] -> do
-                    let form = HTTP.parseSimpleQuery body
-                        field name = maybe "" Text.Encoding.decodeUtf8 (lookup name form)
-                    count <- STM.atomically do
-                        Monad.when (field "grant_type" == "refresh_token") (STM.modifyTVar' used (field "refresh_token" :))
-                        length <$> STM.readTVar used
-                    respond . Wai.responseLBS (if lifetime < 0 && field "grant_type" == "refresh_token" then HTTP.status400 else HTTP.status200) [] . Aeson.encode $
-                        Aeson.object
-                            [ "access_token" .= ("access-" <> Text.pack (show count))
-                            , "refresh_token" .= ("refresh-" <> Text.pack (show count))
-                            , "expires_in" .= lifetime
-                            , "scope" .= (if field "code" == "no-plan" then "openid" else "openid chatgpt.tokens.use.direct" :: Text)
-                            ]
+                ["oauth", "token"] -> do
+                    let refreshToken = maybe "" textOf (Aeson.decodeStrict body >>= Just . (! "refresh_token"))
+                    count <- STM.atomically (STM.modifyTVar' used (refreshToken :) >> length <$> STM.readTVar used)
+                    granted <- tokens count lifetime
+                    respond (Wai.responseLBS (if lifetime < 0 then HTTP.status400 else HTTP.status200) [] (Aeson.encode granted))
                 ["responses"] -> do
                     let json = case Zstd.decompress body of
                             Zstd.Decompress plain -> Maybe.fromMaybe Aeson.Null (Aeson.decodeStrict plain)
@@ -78,10 +72,27 @@ withOpenAI lifetime replies action = do
                         STM.stateTVar waiting \case
                             next : rest -> (next, rest)
                             [] -> (answer [message "final_answer" "ok"], [])
-                    respond (Wai.responseStream HTTP.status200 [("content-type", "text/event-stream")] \write flush -> Monad.forM_ events \event -> write (Builder.byteString ("event: x\ndata: " <> ByteString.Lazy.toStrict (Aeson.encode event) <> "\n\n")) >> flush)
+                    respond (Wai.responseStream HTTP.status200 ([("content-type", "text/event-stream")] <> windowHeaders) \write flush -> Monad.forM_ events \event -> write (Builder.byteString ("event: x\ndata: " <> ByteString.Lazy.toStrict (Aeson.encode event) <> "\n\n")) >> flush)
                 ["models"] -> respond (Wai.responseLBS HTTP.status200 [] (Aeson.encode (Aeson.object ["models" .= [Aeson.object ["slug" .= ("gpt-test" :: Text), "context_window" .= (272000 :: Int), "supported_reasoning_levels" .= [Aeson.object ["effort" .= ("low" :: Text)]]]]])))
                 _ -> respond (Wai.responseLBS HTTP.status404 [] "")
-    Warp.testWithApplication (pure application) \port -> action OpenAI{address = "http://127.0.0.1:" <> Text.pack (show port), asked = reverse <$> STM.readTVarIO requests, refreshes = reverse <$> STM.readTVarIO used}
+    Warp.testWithApplication (pure application) \port -> action OpenAI{address = "http://127.0.0.1:" <> Text.pack (show port), lifetime, asked = reverse <$> STM.readTVarIO requests, refreshes = reverse <$> STM.readTVarIO used}
+
+windowHeaders :: [HTTP.Header]
+windowHeaders = [("x-codex-primary-used-percent", "12.5"), ("x-codex-primary-window-minutes", "300"), ("x-codex-primary-reset-at", "4102444800"), ("x-codex-secondary-used-percent", "40"), ("x-codex-secondary-window-minutes", "10080"), ("x-codex-secondary-reset-at", "4102444800")]
+
+-- | The tokens that are granted after so many refreshes, of which the access token lives so many seconds.
+tokens :: Int -> Int -> IO Aeson.Value
+tokens count lifetime = do
+    now <- POSIX.getPOSIXTime
+    pure (Aeson.object ["access_token" .= accessToken count (floor now + lifetime), "refresh_token" .= ("refresh-" <> Text.pack (show count))])
+  where
+    accessToken :: Int -> Int -> Text
+    accessToken number expires = Text.intercalate "." ["access-" <> Text.pack (show number), Text.Encoding.decodeUtf8 (Encoding.convertToBase Encoding.Base64URLUnpadded (ByteString.Lazy.toStrict (Aeson.encode (Aeson.object ["exp" .= expires])))), "signature"]
+
+textOf :: Aeson.Value -> Text
+textOf = \case
+    Aeson.String text -> text
+    _ -> ""
 
 typed :: Text -> [(Aeson.Key, Aeson.Value)] -> Aeson.Value
 typed kind fields = Aeson.object (("type" .= kind) : fields)
@@ -108,20 +119,11 @@ answer items = [typed "response.created" ["response" .= Aeson.object ["id" .= ("
         "message" -> [event index "response.output_text.delta" ["delta" .= text] | Aeson.Array parts <- [item ! "content"], part <- foldr (:) [] parts, let text = part ! "text"]
         _ -> [event index "response.function_call_arguments.delta" ["delta" .= (item ! "arguments")]]
 
--- | Signs in at the stand-in as a user whose browser ends on the callback with these fields besides the state.
-signIn :: OpenAI -> FilePath -> [(Text, Text)] -> IO (Either Text ())
-signIn openAI file fields = withManager \manager -> Login.signIn manager openAI.address file \shown -> do
-    let query = HTTP.parseSimpleQuery (ByteString.Char8.dropWhile (/= '?') (Text.Encoding.encodeUtf8 shown))
-        state = maybe "" Text.Encoding.decodeUtf8 (lookup "state" query)
-    pure ("http://127.0.0.1:1455/auth/callback" <> Text.Encoding.decodeUtf8 (HTTP.renderSimpleQuery True [(Text.Encoding.encodeUtf8 name, Text.Encoding.encodeUtf8 value) | (name, value) <- ("state", state) : fields]) <> "\n")
-
-allowed :: [(Text, Text)]
-allowed = [("code", "good"), ("client_id", "oaiapp_1")]
-
 withPlan :: OpenAI -> (Fixture -> IO a) -> IO a
 withPlan openAI = withAccounts id \directory _ -> do
-    signIn openAI (directory </> "login") allowed >>= (@?= Right ())
-    pure (map (\name -> Account.Description{name, models = Account.Prefixed "gpt-", source = Account.ChatGPTSource{loginFile = directory </> Text.unpack name, baseUrl = openAI.address}}) ["missing", "login"])
+    Aeson.Object granted <- tokens 0 openAI.lifetime
+    Aeson.encodeFile (directory </> "login") (Aeson.object ["auth_mode" .= ("chatgpt" :: Text), "tokens" .= Aeson.Object (Aeson.KeyMap.insert "account_id" "account-1" granted)])
+    pure (map (\name -> Account.Description{name, models = Account.Prefixed "gpt-", source = Account.ChatGPTSource{loginFile = directory </> Text.unpack name, baseUrl = openAI.address, issuer = openAI.address}}) ["missing", "login"])
 
 asking :: [Aeson.Value] -> Aeson.Value
 asking = withModel "gpt-test" . withEffort "high" . withTools . conversation
@@ -133,41 +135,46 @@ signedIn = withOpenAI 3600 [] \openAI -> withPlan openAI \fixture -> do
     reply ! "usage" @?= Aeson.object ["input_tokens" .= (10 :: Int), "cache_read_input_tokens" .= (70 :: Int), "cache_creation_input_tokens" .= (20 :: Int), "output_tokens" .= (5 :: Int)]
     openAI.asked >>= \case
         [(headers, body)] -> do
-            lookup "authorization" headers @?= Just "Bearer access-0"
-            HUnit.assertBool (show headers) (maybe False ("relayer/" `ByteString.isPrefixOf`) (lookup "user-agent" headers))
-            (body ! "store", body ! "stream", body ! "reasoning" ! "effort") @?= (Aeson.Bool False, Aeson.Bool True, "high")
-            body ! "input" @?= Aeson.toJSON [said "developer" "be brief", said "user" "hi"]
+            bearerOf headers @?= "access-0"
+            (lookup "chatgpt-account-id" headers, lookup "originator" headers) @?= (Just "account-1", Just "eridu-relayer")
+            HUnit.assertBool (show headers) (maybe False ("eridu-relayer/" `ByteString.isPrefixOf`) (lookup "user-agent" headers))
+            HUnit.assertBool "a cache key" (not (Text.null (textOf (body ! "prompt_cache_key"))))
+            body
+                @?= Aeson.object
+                    [ "model" .= ("gpt-test" :: Text)
+                    , "input" .= [said "developer" "be brief", said "user" "hi"]
+                    , "tools" .= [typed "function" ["name" .= (tool ! "name"), "description" .= (tool ! "description"), "parameters" .= (tool ! "input_schema"), "strict" .= False] | Aeson.Array declared <- [asking [] ! "tools"], tool <- foldr (:) [] declared]
+                    , "reasoning" .= Aeson.object ["summary" .= ("auto" :: Text), "effort" .= ("high" :: Text)]
+                    , "include" .= ["reasoning.encrypted_content" :: Text]
+                    , "prompt_cache_key" .= (body ! "prompt_cache_key")
+                    , "store" .= False
+                    , "stream" .= True
+                    ]
         other -> HUnit.assertFailure (show other)
     openAI.refreshes >>= (@?= [])
+
+bearerOf :: [HTTP.Header] -> Text
+bearerOf = maybe "" (Text.takeWhile (/= '.') . Text.drop 7 . Text.Encoding.decodeUtf8) . lookup "authorization"
 
 said :: Text -> Text -> Aeson.Value
 said role text = typed "message" ["role" .= role, "content" .= [typed "input_text" ["text" .= text]]]
 
-notAllowed :: IO ()
-notAllowed = withOpenAI 3600 [] \openAI -> withAccounts id (\_ _ -> pure []) \fixture -> do
-    let file = fixture.configuration.stateDirectory </> "login"
-        refused fields = do
-            signIn openAI file fields >>= either (const (pure ())) (\() -> HUnit.assertFailure "signed in")
-            Files.fileExist file >>= (@?= False)
-    refused [("error", "access_denied")]
-    refused [("code", "no-plan"), ("client_id", "oaiapp_1")]
-    refused [("code", "good")]
-    withManager (\manager -> Login.signIn manager openAI.address file (\_ -> pure "http://127.0.0.1:1455/auth/callback?code=good&client_id=oaiapp_1&state=other")) >>= either (const (pure ())) (\() -> HUnit.assertFailure "signed in")
-    signIn openAI file allowed >>= (@?= Right ())
-    mode <- Files.fileMode <$> Files.getFileStatus file
-    Files.intersectFileModes mode Files.accessModes @?= Files.unionFileModes Files.ownerReadMode Files.ownerWriteMode
-
 refreshed :: IO ()
 refreshed = withOpenAI 0 [] \openAI -> withPlan openAI \fixture -> do
+    let file = FilePath.takeDirectory fixture.logFile </> "login"
     Monad.replicateM_ 2 (ask fixture (asking [user "hi"]))
     openAI.refreshes >>= (@?= ["refresh-0", "refresh-1"])
-    map (lookup "authorization" . fst) <$> openAI.asked >>= (@?= [Just "Bearer access-1", Just "Bearer access-2"])
+    map (bearerOf . fst) <$> openAI.asked >>= (@?= ["access-1", "access-2"])
+    kept <- Maybe.fromMaybe Aeson.Null <$> Aeson.decodeFileStrict file
+    (kept ! "auth_mode", kept ! "tokens" ! "refresh_token", kept ! "tokens" ! "account_id") @?= ("chatgpt", "refresh-2", "account-1")
+    mode <- Files.fileMode <$> Files.getFileStatus file
+    Files.intersectFileModes mode Files.accessModes @?= Files.unionFileModes Files.ownerReadMode Files.ownerWriteMode
 
 lapsed :: IO ()
 lapsed = withOpenAI (-1) [] \openAI -> withPlan openAI \fixture -> do
     (status, reply) <- ask fixture (asking [user "hi"])
     status @?= 401
-    HUnit.assertBool (show reply) ("sign-in" `Text.isInfixOf` Text.pack (show (reply ! "error" ! "message")))
+    HUnit.assertBool (show reply) ("codex login" `Text.isInfixOf` Text.pack (show (reply ! "error" ! "message")))
 
 conversing :: IO ()
 conversing = withOpenAI 3600 [answer [reasoning, message "commentary" "Let me look.", call "{\"city\":\"Oslo\"}"]] \openAI -> withPlan openAI \fixture -> do
@@ -196,6 +203,31 @@ hearing = withOpenAI 3600 [] \openAI -> withPlan openAI \fixture -> do
     (status, _) <- ask fixture (asking [Aeson.object ["role" .= ("user" :: Text), "content" .= [sound]]])
     status @?= 200
     replayedInput openAI >>= (@?= [said "developer" "be brief", typed "message" ["role" .= ("user" :: Text), "content" .= [typed "input_audio" ["audio_url" .= ("data:audio/ogg;base64,T2dn" :: Text)]]]])
+
+-- | Ogg Opus that lasts so many minutes, as far as its pages say.
+lasting :: Int -> Aeson.Value
+lasting minutes = typed "file" ["source" .= typed "base64" ["media_type" .= ("audio/ogg" :: Text), "data" .= (Text.Encoding.decodeUtf8 (Encoding.convertToBase Encoding.Base64 (page 0 <> "OpusHead" <> page (minutes * 60 * 48000))) :: Text)]]
+  where
+    page :: Int -> ByteString.ByteString
+    page end = "OggS\0\0" <> ByteString.Lazy.toStrict (Builder.toLazyByteString (Builder.int64LE (fromIntegral end)))
+
+crowded :: IO ()
+crowded = withOpenAI 3600 [] \openAI -> withPlan openAI \fixture -> do
+    let heard sounds = do
+            _ <- ask fixture (asking [Aeson.object ["role" .= ("user" :: Text), "content" .= [sound]] | sound <- sounds])
+            map (\item -> (item ! "content")) . drop 1 <$> replayedInput openAI >>= pure . map (Text.isInfixOf "input_audio" . Text.pack . show)
+    heard (map lasting [10, 10, 3]) >>= (@?= [True, True, True])
+    heard (map lasting [10, 10, 4]) >>= (@?= [False, False, True])
+    heard (map lasting [10, 10, 4, 15]) >>= (@?= [False, False, True, True])
+    heard (map lasting [21, 20]) >>= (@?= [False, True])
+
+windowed :: IO ()
+windowed = withOpenAI 3600 [] \openAI -> withPlan openAI \fixture -> withManager \manager -> do
+    _ <- ask fixture (asking [user "hi"])
+    request <- Client.parseRequest ("http://127.0.0.1:" <> show fixture.port <> "/v1/usage?model=gpt-test")
+    response <- Client.httpLbs request{Client.requestHeaders = [("x-api-key", "test-key")]} manager
+    let window used = Aeson.object ["utilization" .= (used :: Double), "resetsAt" .= (4102444800 :: Int)]
+    Aeson.decode (Client.responseBody response) @?= Just [Aeson.object ["account" .= ("missing" :: Text), "windows" .= Aeson.object []], Aeson.object ["account" .= ("login" :: Text), "windows" .= Aeson.object ["5h" .= window 0.125, "7d" .= window 0.4]]]
 
 late :: IO ()
 late = withOpenAI 3600 [] \openAI -> withPlan openAI \fixture -> do
@@ -228,6 +260,6 @@ described = withOpenAI 3600 [] \openAI -> withPlan openAI \fixture -> withManage
     fst <$> get "claude-test" >>= (@?= 404)
 
 limited :: IO ()
-limited = withOpenAI 3600 [[typed "response.created" ["response" .= Aeson.object ["id" .= ("resp_1" :: Text)]], typed "response.failed" ["response" .= Aeson.object ["error" .= Aeson.object ["code" .= ("subscription_sharing_usage_limit_exceeded" :: Text), "message" .= ("used up" :: Text)]]]]] \openAI -> withPlan openAI \fixture -> do
+limited = withOpenAI 3600 [[typed "response.created" ["response" .= Aeson.object ["id" .= ("resp_1" :: Text)]], typed "response.failed" ["response" .= Aeson.object ["error" .= Aeson.object ["code" .= ("rate_limit_exceeded" :: Text), "message" .= ("used up" :: Text)]]]]] \openAI -> withPlan openAI \fixture -> do
     (status, reply) <- ask fixture (asking [user "hi"])
     (status, reply ! "error" ! "type") @?= (429, "rate_limit_error")

@@ -96,7 +96,7 @@ in
         That file holds the token that `claude setup-token` prints, on a machine logged in to the subscription. Place it once with
         `sudo install -m 0640 -g relayer /dev/stdin ${directory}/oauth-token-barley`: paste the token, press Enter and then Ctrl-D. relayer reads the file at each request, so a new token needs no restart; until it exists the account is passed over, and a request that no other account serves fails with 502.
 
-        A `chatgpt` account keeps its login in `loginFile`, in a directory of its own outside `/var/lib`. Make it once, with `sudo -u relayer relayer sign-in FILE`; relayer renews it from then on, and it lapses after 30 days without a request.
+        A `chatgpt` account has the login that Codex makes, in `loginFile`: the `auth.json` of a directory of its own outside `/var/lib`. Make it once, with `sudo -u relayer CODEX_HOME=DIRECTORY codex login --device-auth`. relayer renews it from then on, so no Codex may use that directory.
 
         The others are APIs at a `baseUrl`, with a key in `keyFile` and its credit in `creditUsd`. `openai` speaks both of OpenAI's APIs (its `baseUrl` is OpenAI's by default), `chat-completions` its Chat Completions API alone (a llama.cpp, which needs no key), and `api-key` Anthropic's. The first two need no `modelPrefix` or `models`: they serve what their API lists. In `models`, `slug` is the account's own name for a model, so that accounts with different names for one share it.
       '';
