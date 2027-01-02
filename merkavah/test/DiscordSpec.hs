@@ -6,7 +6,7 @@ import Control.Monad (forM, void)
 import Data.ByteString qualified as ByteString
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (NominalDiffTime, UTCTime (..), ZonedTime, addUTCTime, fromGregorian, getCurrentTime, utc, utcToZonedTime)
+import Data.Time (NominalDiffTime, UTCTime (..), ZonedTime, addUTCTime, fromGregorian, getCurrentTime, utc, utcToZonedTime, zonedTimeToUTC)
 import Goat (pngOf)
 import Haskcord hiding (account, inWords)
 import Haskcord.Internal.Object (AttachmentID (..))
@@ -102,7 +102,7 @@ tests =
                             , at = event.at
                             , before = Nothing
                             , what = case event.what of
-                                Said{text, forwarded, pings, attachments} -> Said{text, answers = Just Answered{message = MessageID number, by = Just (person "enki" Human), text = quoted}, forwarded, pings, attachments}
+                                Said{text, forwarded, pings, addressed, attachments} -> Said{text, answers = Just Answered{message = MessageID number, by = Just (person "enki" Human), text = quoted}, forwarded, pings, addressed, attachments}
                                 other -> other
                             }
                     Agent start = Discord.passing (20 * 60) calls "nammu"
@@ -154,6 +154,57 @@ tests =
                 withAsync (start ledger) \_ -> do
                     found <- timeout 20_000_000 (Kushim.transact ledger (wokenBy >>= \events -> if null events then Kushim.retry else pure events))
                     found @?= Just [woken called]
+        , testCase "what is said to nobody wakes the agent that spoke last before it, and no other" do
+            let wakes = wokenAfter ["nammu", "enki"]
+            wakes [("nammu", 0, "nine sacks"), ("alice", 1, "good")] @?= ["nammu"]
+            wakes [("nammu", 0, "nine sacks"), ("enki", 1, "ten"), ("alice", 2, "good"), ("bob", 3, "fine")] @?= ["enki"]
+            wakes [("nammu", 0, "nine sacks"), ("enki", 1, "ten")] @?= ["nammu"]
+            wakes [("nammu", 0, "nine sacks"), ("enki", 1, "ten"), ("enki", 2, "or nine")] @?= ["nammu"]
+            wakes [("nammu", 0, "nine sacks"), ("alice", 11, "good")] @?= []
+            wakes [("alice", 0, "good")] @?= []
+        , testCase "what is said to somebody wakes nobody else, nor does what its sender says right after" do
+            let wakes = wokenAfter ["nammu", "enki"]
+            wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@bob look")] @?= []
+            wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@bob look"), ("alice", 1.5, "so many")] @?= []
+            wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@bob look"), ("alice", 3, "so many")] @?= ["nammu"]
+            wakes [("nammu", 0, "nine sacks"), ("alice", 1, "@enki look"), ("enki", 1.2, "I see"), ("alice", 1.4, "so many")] @?= ["enki"]
+        , testCase "what is said to nobody wakes the agent once its sender has paused, unless a turn has read it" $
+            withLedger \ledger -> do
+                start <- getCurrentTime
+                let after seconds = addUTCTime seconds start
+                    write mark = Kushim.transact ledger . Kushim.extend mark
+                    mirrored = void . write "nammu/discord"
+                    says seconds event = let this = recorded (at' (after seconds) event) in mirrored this >> void (write "nammu" this)
+                    wakes seconds = fmap (.message) <$> Kushim.transact ledger (Discord.pausedFollowUp (10 * 60) "nammu" (after seconds))
+                    asked = now >>= \at -> void (write "nammu" (request at "claude" Low [] 0 []))
+                mirrored (recorded (at' (after 0) (own 1 0)))
+                says 5 (said 2 0 "the barley")
+                wakes 14 >>= (@?= Nothing)
+                mirrored (typed Typing{channel = general.id, by = UserID 1, at = utcToZonedTime utc (after 14)})
+                wakes 16 >>= (@?= Nothing)
+                says 20 (said 3 0 "came")
+                wakes 29 >>= (@?= Nothing)
+                wakes 31 >>= (@?= Just (MessageID 3))
+                wakes 601 >>= (@?= Nothing)
+                asked
+                wakes 31 >>= (@?= Nothing)
+                says 40 (said 4 0 "and wheat")
+                -- it isn't on the agent's branch yet
+                mirrored (recorded (at' (after 41) (said 5 0 "and rye")))
+                wakes 60 >>= (@?= Nothing)
+        , testCase "an agent that nobody called is told so, and isn't seen typing" $
+            withLedger \ledger -> do
+                time <- getCurrentTime
+                let write mark = void . Kushim.transact ledger . Kushim.extend mark
+                    ago seconds = recorded . at' (addUTCTime (negate seconds) time)
+                    Agent start = Discord.wakeAfterSpeaking (10 * 60) "nammu"
+                    onIt reading = Kushim.lookup "nammu" >>= mapM_ Kushim.at >> reading
+                write "nammu/discord" (ago 30 (own 1 0))
+                mapM_ (`write` ago 20 (said 2 0 "good")) ["nammu/discord", "nammu"]
+                withAsync (start ledger) \_ -> do
+                    found <- timeout 20_000_000 (Kushim.transact ledger (onIt (Kushim.query (ofKind ".woken")) >>= \wakes -> if null wakes then Kushim.retry else map (.event.kind) <$> Kushim.query mempty))
+                    found @?= Just ["discord", "uncalled", ".woken"]
+                    fmap (.message) <$> Kushim.transact ledger (onIt Discord.workingFor) >>= (@?= Nothing)
         , testCase "a message is worked on until the turn that it began is over, whatever else wakes the agent" $
             withLedger \ledger -> do
                 at <- now
@@ -174,7 +225,7 @@ tests =
                 write (told "enki" at "they are back") >>= void . write . woken
                 on >>= (@?= Nothing)
         , testCase "an event is written as it is read, with its pictures, and what only looks like one in a message is text" do
-            let message = (said 2 0 ""){what = Said{text = "look\nhere ![a](data:image/png;base64,AAAA)", answers = Just Answered{message = MessageID 1, by = Nothing, text = Just "What does\nit look like?"}, forwarded = False, pings = Just Loud, attachments = [Attachment{id = AttachmentID 2, name = "notes.txt"}]}}
+            let message = (said 2 0 ""){what = Said{text = "look\nhere ![a](data:image/png;base64,AAAA)", answers = Just Answered{message = MessageID 1, by = Nothing, text = Just "What does\nit look like?"}, forwarded = False, pings = Just Loud, addressed = True, attachments = [Attachment{id = AttachmentID 2, name = "notes.txt"}]}}
                 others = [reacted 3 1 You, edited 4 2, (said 5 3 ""){what = Deleted, before = Just "Nine sacks."}]
             mapM_ (\event' -> fmap recorded (happening (recorded event')) @?= Just (recorded event')) (message : others)
             case messages mempty 0 [entry (recorded message)] of
@@ -259,12 +310,21 @@ calls = Discord.names "Nammu"
 heard :: [Event] -> [Int]
 heard happenings = [fromIntegral number | (index, event) <- zip [0 ..] happenings, passed <- Discord.passedOn (20 * 60) calls (filter ((== event.channel) . (.channel)) (take index happenings)) event, let MessageID number = passed.message]
 
+-- | Which of the agents the last message wakes, each by its own mirror. What begins with an @\@@ is to somebody.
+wokenAfter :: [Text] -> [(Text, NominalDiffTime, Text)] -> [Text]
+wokenAfter agents talk = [agent | agent <- agents, this : past <- [reverse (zipWith (seenBy agent) [1 ..] talk)], not (isBy agent this), Discord.followsOwn (10 * 60) (zonedTimeToUTC this.at) (reverse past) this]
+  where
+    isBy agent event = fmap (.name) event.by == Just agent
+    seenBy agent number (name, minutes, text) =
+        let event = saidIn general (person name (if name == agent then You else if name `elem` agents then App else Human)) number minutes text
+         in event{what = Said{text, answers = Nothing, forwarded = False, pings = Nothing, addressed = "@" `Text.isPrefixOf` text, attachments = []}}
+
 -- | A message by its number, sent so many minutes after noon.
 said :: Int -> NominalDiffTime -> Text -> Event
 said = saidIn general (person "alice" Human)
 
 saidIn :: Channel -> Person -> Int -> NominalDiffTime -> Text -> Event
-saidIn channel by number minutes text = Event{channel, message = MessageID (fromIntegral number), by = Just by, at = minutesIn minutes, what = Said{text, answers = Nothing, forwarded = False, pings = Nothing, attachments = []}, before = Nothing}
+saidIn channel by number minutes text = Event{channel, message = MessageID (fromIntegral number), by = Just by, at = minutesIn minutes, what = Said{text, answers = Nothing, forwarded = False, pings = Nothing, addressed = False, attachments = []}, before = Nothing}
 
 own :: Int -> NominalDiffTime -> Event
 own number minutes = saidIn general (person "nammu" You) number minutes "mine"

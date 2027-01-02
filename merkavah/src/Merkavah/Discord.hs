@@ -4,6 +4,7 @@
 -- >     conversation …
 -- >         <> unlessForked (Discord.copyFrom (Discord.account "discord-token") (20 * 60) Discord.mentions)
 -- >         <> Discord.wakeWhen Discord.mentions
+-- >         <> Discord.wakeAfterSpeaking (10 * 60)
 --
 -- `mentions` is being addressed, and `names`, which can stand beside it, is being talked about.
 --
@@ -14,6 +15,7 @@ module Merkavah.Discord (
     Event (..),
     copyFrom,
     wakeWhen,
+    wakeAfterSpeaking,
     mentions,
     names,
     passing,

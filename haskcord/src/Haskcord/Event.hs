@@ -69,6 +69,8 @@ data Action
         , forwarded :: Bool
         , pings :: Maybe Ping
         -- ^ Whether it is addressed to the account: a direct message, a mention of it or of a role it has, or a reply to it that pings. A bot's reply always does.
+        , addressed :: Bool
+        -- ^ Whether it mentions a person or a role.
         , attachments :: [Attachment]
         }
     | Edited {text :: Text}
@@ -118,9 +120,10 @@ recorded event = Kushim.Event{kind = "discord", header = Map.fromList (("in", ev
             <> done
     idOf name person = [(name <> "-id", snowflakeText person.id), (name <> "-who", Text.pack (show person.who))]
     (done, body) = case event.what of
-        Said{text, answers, forwarded, pings, attachments} ->
+        Said{text, answers, forwarded, pings, addressed, attachments} ->
             ( [("forwarded", "yes") | forwarded]
                 <> [(".pings", if ping == Loud then "yes" else "quiet") | Just ping <- [pings]]
+                <> [(".addressed", "yes") | addressed]
                 <> [(".files", Text.unlines [snowflakeText file.id <> " " <> file.name | file <- attachments]) | not (null attachments)]
                 <> foldMap answering answers
             , text
@@ -148,7 +151,7 @@ happening event
         message <- MessageID <$> number ".message"
         at <- timeOf event.header
         what <- case known "did" of
-            Nothing -> Just Said{text = event.text, answers, forwarded = has "forwarded", pings = (\ping -> if ping == "quiet" then Quiet else Loud) <$> known ".pings", attachments}
+            Nothing -> Just Said{text = event.text, answers, forwarded = has "forwarded", pings = (\ping -> if ping == "quiet" then Quiet else Loud) <$> known ".pings", addressed = has ".addressed", attachments}
             Just "edited" -> Just Edited{text = event.text}
             Just "deleted" -> Just Deleted
             Just "reacted" -> Just Reacted{emoji = fromMaybe "?" (known ".emoji"), to = person ".to" ".to"}

@@ -70,7 +70,7 @@ isOwn scene user = Just user == ((.id) <$> scene.self)
 
 -- | Who sent the message, and what it says, given whether it mentions a role of the bot's and its attachments, each with its line. A forward says what the forwarded message does.
 said :: Scene -> Bool -> Maybe GuildID -> [(Event.Attachment, Text)] -> MessageObject -> (Person, Action)
-said scene pingsRole server attachments message = (author, Said{text = Text.intercalate "\n" (filter (not . Text.null) (words' : notes <> map snd attachments)), answers, forwarded = isJust forward, pings = if pinged then Just (if quietly then Quiet else Loud) else Nothing, attachments = map fst attachments})
+said scene pingsRole server attachments message = (author, Said{text = Text.intercalate "\n" (filter (not . Text.null) (words' : notes <> map snd attachments)), answers, forwarded = isJust forward, pings = if pinged then Just (if quietly then Quiet else Loud) else Nothing, addressed = not (null message.mentions && null message.mentionRoles), attachments = map fst attachments})
   where
     author = authorOf scene server message
     forward = case (message.messageReference, message.messageSnapshots) of

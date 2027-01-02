@@ -46,6 +46,7 @@ tests =
                         , "#general Ali. @Robert go, .@agent knows"
                         , "#general Ali! wait...@agent"
                         ]
+                [addressed | Event{what = Said{addressed}} <- events] @?= [True, True, True, False, True, True]
         , testCase "a reply says whose message it answers, and pings unless a person turned that off" $
             withMirror \fake ledger account -> do
                 void (say account "#general" "mine" [])

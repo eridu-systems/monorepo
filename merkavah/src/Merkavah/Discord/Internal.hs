@@ -7,6 +7,9 @@ module Merkavah.Discord.Internal (
     copyFrom,
     wakeWhen,
     pausedCall,
+    wakeAfterSpeaking,
+    pausedFollowUp,
+    followsOwn,
     mentions,
     names,
     passing,
@@ -43,12 +46,13 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe, mapMaybe)
+import Data.Monoid (Any (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, getCurrentTime, utcToZonedTime, zonedTimeToUTC, zonedTimeZone)
-import Haskcord (Account (..), Action (..), Answered (..), Attachment (..), Channel (..), ChannelID, Event (..), Failure (TokenUnreadable), MessageID (..), Person (..), Ping (..), Typing (..), Upload (..), UserID, Who (You), account)
+import Haskcord (Account (..), Action (..), Answered (..), Attachment (..), Channel (..), ChannelID, Event (..), Failure (TokenUnreadable), MessageID (..), Person (..), Ping (..), Typing (..), Upload (..), UserID, Who (Human, You), account)
 import Haskcord qualified
 import Kushim (Entry (..), Ledger, Mark (..), Mode (RO), Ref (..), Transaction, Where (..), ofKind)
 import Kushim qualified
@@ -134,7 +138,7 @@ passing window calls branch = Agent \ledger -> do
                     _ -> pure []
         _ -> pure []
     asQuoted event Answered{message, by, text = quoted} =
-        quoted <&> \text -> Event{channel = event.channel, message, by, at = utcToZonedTime (zonedTimeZone event.at) (Haskcord.sentAt message), what = Said{text, answers = Nothing, forwarded = False, pings = Nothing, attachments = []}, before = Nothing}
+        quoted <&> \text -> Event{channel = event.channel, message, by, at = utcToZonedTime (zonedTimeZone event.at) (Haskcord.sentAt message), what = Said{text, answers = Nothing, forwarded = False, pings = Nothing, addressed = False, attachments = []}, before = Nothing}
     wasShown ledger message = not . null <$> onBranch ledger branch (Kushim.query (Kushim.newest 1 (aboutMessage message)))
 
 -- | What happened to the message.
@@ -195,13 +199,58 @@ wakeWhen called branch = Agent \ledger -> forever do
 -- | A call that is to wake the agent of the branch at the time, as its sender has paused by then.
 pausedCall :: (Event -> Bool) -> Mark -> UTCTime -> Transaction RO (Maybe Ref)
 pausedCall calls branch time = do
-    typings <- on (mirrorOf branch) (typingSince <$> Kushim.query (Kushim.newest 100 mempty))
-    waiting <- on branch (bursts calls)
-    pure ((.call) <$> List.find (hasPaused typings) waiting)
+    isTyping <- typingAt branch time
+    waiting <- reading branch (bursts calls)
+    pure ((.call) <$> List.find (\burst -> time `diffUTCTime` burst.called > 60 || time `diffUTCTime` burst.latest > 2 && not (isTyping burst.from)) waiting)
+
+-- | Whether somebody is typing in a channel at the time.
+typingAt :: Mark -> UTCTime -> Transaction RO ((ChannelID, UserID) -> Bool)
+typingAt branch time = do
+    typings <- reading (mirrorOf branch) (typingSince <$> Kushim.query (Kushim.newest 100 mempty))
+    pure \from -> maybe False (\typed -> time `diffUTCTime` typed <= 10) (Map.lookup from typings)
+
+reading :: (Monoid a) => Mark -> Transaction RO a -> Transaction RO a
+reading mark query = Kushim.lookup mark >>= foldMap (\end -> Kushim.at end >> query)
+
+-- | Has the agent act on what is said to nobody in a channel where it was the last agent to speak, no longer ago than this, once the sender has paused for ten seconds. If a turn that went on anyway has read it by then, none is started.
+wakeAfterSpeaking :: NominalDiffTime -> Mark -> Agent
+wakeAfterSpeaking window branch = Agent \ledger -> forever do
+    began <- getCurrentTime
+    (end, ()) <- awaitOn ledger branch (guard . not . null <$> followUps window branch began)
+    getCurrentTime >>= Kushim.transact ledger . pausedFollowUp window branch >>= \case
+        Just this -> void (appendAfter ledger branch end (Kushim.extend branch (uncalled this) >>= void . Kushim.extend branch . woken))
+        Nothing -> threadDelay 500_000
   where
-    on mark reading = Kushim.lookup mark >>= foldMap (\end -> Kushim.at end >> reading)
-    hasPaused typings burst =
-        time `diffUTCTime` burst.called > 60 || time `diffUTCTime` burst.latest > 2 && maybe True (\typed -> time `diffUTCTime` typed > 10) (Map.lookup burst.from typings)
+    uncalled this = newEvent "uncalled" [("in", this.channel.name)] "Nobody called you, but you spoke last there before this. Saying nothing is the usual outcome. Speak or react if you have something that the room would miss."
+
+-- | A message that is to wake the agent of the branch at the time though it calls nobody, as its sender has paused by then.
+pausedFollowUp :: NominalDiffTime -> Mark -> UTCTime -> Transaction RO (Maybe Event)
+pausedFollowUp window branch time = do
+    isTyping <- typingAt branch time
+    List.find (\this -> time `diffUTCTime` zonedTimeToUTC this.at > 10 && not (any (\person -> isTyping (this.channel.id, person.id)) this.by)) <$> followUps window branch time
+
+-- | The last message of each channel, if no turn has read it or is about to, and it follows the agent's words.
+followUps :: NominalDiffTime -> Mark -> UTCTime -> Transaction RO [Event]
+followUps window branch time = do
+    fresh <- reading branch do
+        turn <- Kushim.query (Kushim.newest 1 (ofKinds [".request", ".woken"]))
+        Haskcord.happened <$> Kushim.query (foldMap (Kushim.since . (.ref)) turn <> ofKind "discord")
+    filterM isLast (Map.elems (Map.fromList [(this.channel.id, this) | (_, this) <- fresh, isSaid this]))
+  where
+    isLast this = getAny <$> reading (mirrorOf branch) do
+        latest <- Kushim.query (Kushim.newest 1 (sayingsIn this.channel.name))
+        Any . or <$> traverse (\entry -> (\past -> is ((== this.message) . (.message)) entry && followsOwn window time past this) <$> recent window entry.ref this) latest
+
+-- | Whether the message and those that its sender sent just before it are to nobody, and the last other agent to speak before them was this one, no longer than the window before the time. The past is what happened in the channel, oldest first.
+followsOwn :: NominalDiffTime -> UTCTime -> [Event] -> Event -> Bool
+followsOwn window time past this = any (\one -> isOwn one && time `diffUTCTime` zonedTimeToUTC one.at < window) (listToMaybe earlier) && not (any isToSomebody burst)
+  where
+    (since, earlier) = break (\one -> one.by /= this.by && ((.who) <$> one.by) /= Just Human) (reverse (filter isSaid past))
+    same = filter ((== this.by) . (.by)) since
+    burst = this : map fst (takeWhile (uncurry (isWithin 60)) (zip same (this : same)))
+    isToSomebody one = case one.what of
+        Said{answers, pings, addressed} -> addressed || isJust answers || isJust pings
+        _ -> False
 
 -- | What somebody said in a channel from a call on that the agent hasn't acted on: its last call, when the first was, and when the last message was.
 data Burst = Burst {from :: (ChannelID, UserID), call :: Ref, called, latest :: UTCTime}
@@ -352,7 +401,7 @@ around :: Ledger -> Mark -> Event -> IO [Entry]
 around ledger branch event = do
     mirror <- joinedMirror ledger branch >>= maybe (ioError (userError "you aren't on Discord")) pure
     (messages, changes) <- onBranch ledger mirror do
-        own <- Kushim.query (Kushim.newest 1 (aboutMessage event.message <> new))
+        own <- Kushim.query (Kushim.newest 1 (sayingsIn event.channel.name <> aboutMessage event.message))
         messages <- foldMap (\this -> stretch <$> Kushim.query (Kushim.newest 60 (Kushim.upTo this.ref <> there)) <*> Kushim.query (Kushim.oldest 60 (Kushim.since this.ref <> there))) own
         (messages,) <$> changesTo event.channel.name messages
     when (null messages) (ioError (userError "what was said around it isn't known"))
@@ -360,8 +409,11 @@ around ledger branch event = do
     Listening.hasOpened ledger branch messages
     pure (messages <> changes)
   where
-    new = Where "header ->> '$.did' IS NULL" []
-    there = happeningIn event.channel.name <> new
+    there = sayingsIn event.channel.name
+
+-- | The messages of the place, without what happened to them.
+sayingsIn :: Text -> Where
+sayingsIn place = happeningIn place <> Where "header ->> '$.did' IS NULL" []
 
 happenings :: Where
 happenings = ofKind "discord"
