@@ -126,6 +126,19 @@ tests =
             told ledger "nammu" 1 "enki" spoken
             told ledger "nammu" 2 "enki" escaped
             map (.text) <$> search (meOn ledger "nammu") "tariff" >>= (@?= [spoken])
+        , testCase "a search on a branch that the ledger hasn't says so, rather than finding nothing" $ withLedger \ledger -> do
+            told ledger "nammu" 1 "enki" "The tariff on rye is due."
+            complaint <- try (search (meOn ledger "enlil") "tariff")
+            case complaint of
+                Right found -> assertFailure ("found " <> show (length (found :: [Hit])) <> " on a branch that isn't there")
+                Left error' -> forM_ ["enlil", "nammu"] \name -> assertBool (show name <> " is not in " <> show error') (Text.isInfixOf name (Text.pack (show (error' :: IOException))))
+        , testCase "but a ledger with nothing in it yet is quiet, as a new agent's is before its first word" $
+            withSystemTempDirectory "search" \directory -> Kushim.withLedger (directory </> "ledger.db") \ledger ->
+                search (meOn ledger "nammu") "tariff" >>= (@?= [])
+        , testCase "and so is one where the agent's program has only started, which is what a new agent's looks like" $
+            withSystemTempDirectory "search" \directory -> Kushim.withLedger (directory </> "ledger.db") \ledger -> do
+                Kushim.transact ledger (Kushim.append Nothing (newEvent ".started-in" [] "") >>= Kushim.mark "nammu/process")
+                search (meOn ledger "nammu") "tariff" >>= (@?= [])
         ]
   where
     queries = [("rye-tariff", 1), ("\"tariff on\"", 1), ("\"tariff on", 1), ("tar*", 2), ("barley OR on", 2), ("OR barley OR", 1), ("AND NOT (", 0), ("rye - * tariff", 2), ("it's", 0), ("", 0), ("\"", 0), ("text:rye", 0), ("by=enki 2026-12-02", 1)]

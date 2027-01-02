@@ -13,6 +13,7 @@ import Data.Aeson.Text (encodeToLazyText)
 import Data.Char (isAlphaNum, isSpace)
 import Data.Int (Int64)
 import Data.List (intersperse)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -145,10 +146,13 @@ matching query = case filter (not . null) (alternatives (pieces query)) of
 data Index = Index {connection :: SQLite.Connection, stretches :: [(Text, Int64)]}
 
 -- | Opens the index of the branch, if there is anything on it, up to date. Its file is known by the first event, which the forks have too.
+--
+-- A ledger that knows the branch is quiet when there is nothing on it yet, as a new agent's is before it has said anything: its program has left a mark of its own there and no more. One that has never heard of the branch complains instead, since otherwise the answer is empty and reads as a past with nothing in it.
 withIndex :: Ledger -> Mark -> (Index -> IO a) -> IO (Maybe a)
 withIndex ledger branch use =
-    Kushim.transact ledger ((,) <$> lineage branch <*> Kushim.query (Kushim.oldest 1 mempty)) >>= \case
-        (branches@(_ : _), Entry{ref = Ref hash} : _) -> do
+    Kushim.transact ledger ((,,) <$> lineage branch <*> Kushim.query (Kushim.oldest 1 mempty) <*> Kushim.marks) >>= \case
+        ([], _ : _, marks) | not (any (knows branch) (Map.keys marks)) -> ioError (userError (Text.unpack ("this ledger has never heard of " <> branch.name <> ", and so has nothing to look in; it has " <> Text.intercalate ", " [name | Mark{name} <- Map.keys marks])))
+        (branches@(_ : _), Entry{ref = Ref hash} : _, _) -> do
             directory <- (</> "search") <$> getXdgDirectory XdgCache "merkavah"
             createDirectoryIfMissing True directory
             SQLite.withConnection (directory </> Text.unpack (Text.take 16 hash) <.> "db") \connection -> do
@@ -160,6 +164,10 @@ withIndex ledger branch use =
                 stretches <- forM branches \stretch -> takeIn ledger connection stretch >> (stretch.branch,) <$> placeOf ledger connection stretch
                 Just <$> use Index{connection, stretches}
         _ -> pure Nothing
+
+-- | Whether the mark is the branch or something the branch keeps for itself, such as where its program last started.
+knows :: Mark -> Mark -> Bool
+knows branch mark = mark == branch || Text.isPrefixOf (branch.name <> "/") mark.name
 
 -- | What a branch has of its own, after the event that it was forked from, up to another.
 data Stretch = Stretch {branch :: Text, start :: Maybe Ref, end :: Ref}
