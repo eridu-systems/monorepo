@@ -5,7 +5,6 @@ module Merkavah.Web.Fetch (
     fetch,
     Seconds (..),
     fetchWithin,
-    picture,
 ) where
 
 import Control.Exception (IOException, displayException, try)
@@ -165,9 +164,3 @@ inBrowser seconds (Browser manager) url = do
             }
         , rendered.pass
         )
-
--- | A PNG of what one sees of the page at first.
-picture :: Browser -> URL -> IO (Either Text ByteString.ByteString)
-picture (Browser manager) url = do
-    answered <- send 60 manager "http://localhost/picture" \request -> request{HTTP.method = "POST", HTTP.requestBody = HTTP.RequestBodyLBS (Aeson.encode (urlText url))}
-    pure (answered >>= \answer -> if answer.status == 200 then Right answer.body else Left (Text.Encoding.decodeUtf8Lenient answer.body))

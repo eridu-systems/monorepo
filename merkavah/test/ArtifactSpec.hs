@@ -17,10 +17,9 @@ import Merkavah.Artifact (Site (..))
 import Merkavah.Attachment (attached)
 import Merkavah.Me (Me (..), meOn)
 import Merkavah.Talk (takeBack)
-import Network.HTTP.Types (status200, status201)
+import Network.HTTP.Types (status201)
 import Network.Wai (consumeRequestBodyStrict, rawPathInfo, requestMethod, responseLBS)
 import Network.Wai.Handler.Warp (testWithApplication)
-import Site (withSocket)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Tasty (TestTree, testGroup)
@@ -30,11 +29,11 @@ tests :: TestTree
 tests =
     testGroup
         "web pages"
-        [ testCase "one that is sent is its link and a picture, and the same link for the next of its name" $
+        [ testCase "one that is sent is its link, and the same link for the next of its name" $
             sharing \me ledger write files -> do
                 write "goat.html" "one goat"
                 (text, uploads) <- attached me ledger "Look: ![](goat.html)"
-                map (\upload -> (upload.filename, upload.bytes)) uploads @?= [("goat.html.png", "a picture")]
+                map (.filename) uploads @?= []
                 let link = Text.dropAround (`elem` ("<>" :: String)) (Text.drop 6 text)
                     page = Text.takeWhileEnd (/= '/') link
                 assertBool (show text) ("<https://pages.example/" `Text.isPrefixOf` Text.drop 6 text && Text.index page 14 == '4')
@@ -67,7 +66,7 @@ tests =
                 write "goat.html" "one goat"
                 let asFile site = attached me{site = pure site} ledger "Look: ![](goat.html)" >>= \(text, uploads) -> (text, map (.filename) uploads) @?= ("Look:", ["goat.html"])
                 asFile Nothing
-                asFile (Just Site{address = "https://pages.example", uploads = "http://127.0.0.1:1", browser = Nothing})
+                asFile (Just Site{address = "https://pages.example", uploads = "http://127.0.0.1:1"})
         ]
 
 -- | The refs of the page's versions, as its server has them.
@@ -76,7 +75,7 @@ versions page files = maybe [] id do
     value <- Map.lookup (page <> "/versions.json") files >>= decode :: Maybe Value
     parseMaybe (withObject "page" \object' -> object' .: "versions" >>= traverse (.: "ref")) value
 
--- | An agent with a server of pages and a browser, its ledger, what writes a file of its, and the server's files.
+-- | An agent with a server of pages, its ledger, what writes a file of its, and the server's files.
 sharing :: (Me -> Ledger -> (FilePath -> Lazy.ByteString -> IO ()) -> IO (Map Text Lazy.ByteString) -> IO a) -> IO a
 sharing action = withSystemTempDirectory "pages" \directory -> Kushim.withLedger (directory </> "ledger.db") \ledger -> do
     files <- newIORef Map.empty
@@ -85,7 +84,6 @@ sharing action = withSystemTempDirectory "pages" \directory -> Kushim.withLedger
             let path = Text.drop 1 (decodeUtf8Lenient (rawPathInfo request))
             modifyIORef files if requestMethod request == "DELETE" then Map.filterWithKey (\name _ -> not (path `Text.isPrefixOf` name)) else Map.insert path body
             respond (responseLBS status201 [] "")
-        drawing _ respond = respond (responseLBS status200 [] "a picture")
-    withSocket drawing \browser -> testWithApplication (pure server) \port -> do
-        let site = Site{address = "https://pages.example", uploads = "http://127.0.0.1:" <> Text.show port, browser = Just browser}
+    testWithApplication (pure server) \port -> do
+        let site = Site{address = "https://pages.example", uploads = "http://127.0.0.1:" <> Text.show port}
         action (meOn ledger "nammu"){fileAt = pure . (directory </>), site = pure (Just site)} ledger (Lazy.writeFile . (directory </>)) (readIORef files)

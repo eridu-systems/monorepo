@@ -6,13 +6,11 @@ import Control.Concurrent.Async qualified as Async
 import Control.Exception qualified as Exception
 import Control.Monad qualified as Monad
 import Data.Aeson qualified as Aeson
-import Data.ByteString.Lazy qualified as ByteString.Lazy
-import Data.Text.Encoding (encodeUtf8)
 import Merkavah.Computer.Browser (withBrowser)
 import Merkavah.Computer.Screen (withScreens)
 import Merkavah.Computer.Serve (serve)
 import Merkavah.DevTools (Chromium (..))
-import Merkavah.Web.Chromium (Rendered (..), picture, render)
+import Merkavah.Web.Chromium (Rendered (..), render)
 import Merkavah.Web.Reddit qualified as Reddit
 import Merkavah.Web.URL (parseURL)
 import Merkavah.Web.Visits (Visits, newVisits, unhurried, visit)
@@ -43,7 +41,7 @@ main = Monad.join (Options.execParser (Options.info (Options.helper <*> commands
             <$> Options.strArgument (Options.metavar "CHROMIUM" <> Options.help "its program")
             <*> Options.many (Options.strArgument (Options.metavar "ARGUMENT" <> Options.help "given to it, after a --"))
 
--- | Answers a URL, posted as a JSON string, with its page as Chromium draws it, or at @/picture@ with a PNG of that.
+-- | Answers a URL, posted as a JSON string, with its page as Chromium draws it.
 pages :: Chromium -> IO ()
 pages chromium = do
     visits <- newVisits
@@ -54,7 +52,6 @@ drawing :: Chromium -> Visits -> Wai.Application
 drawing chromium visits request respond =
     Wai.consumeRequestBodyStrict request >>= \body -> case Aeson.decode body >>= parseURL of
         Nothing -> respond (Wai.responseLBS HTTP.Types.status400 [] "not an http or https URL as a JSON string")
-        Just url | Wai.pathInfo request == ["picture"] -> picture chromium url >>= respond . either (Wai.responseLBS HTTP.Types.status502 [] . ByteString.Lazy.fromStrict . encodeUtf8) (Wai.responseLBS HTTP.Types.status200 [(HTTP.Types.hContentType, "image/png")] . ByteString.Lazy.fromStrict)
         Just url -> drawn url >>= respond . Wai.responseLBS HTTP.Types.status200 [(HTTP.Types.hContentType, "application/json")] . Aeson.encode
   where
     drawn url

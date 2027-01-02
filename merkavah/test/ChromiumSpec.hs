@@ -1,7 +1,6 @@
 -- | Pages drawn by the real Chromium, of the dev shell, from a stand-in web.
 module ChromiumSpec (tests) where
 
-import Data.ByteString qualified as ByteString
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Merkavah.Web.Chromium
@@ -48,9 +47,6 @@ tests =
             let busy = script "setTimeout(() => { const end = Date.now() + 4500; while (Date.now() < end); p.textContent = 'Done' }, 350)"
             withSite (const (html "Busy" ("<p id=p>Wait</p>" <> busy))) \base ->
                 render chromium Nothing (parsed (base <> "/")) >>= either (HUnit.assertFailure . Text.unpack) (\drawn -> HUnit.assertBool (show drawn) ("Done" `Text.isInfixOf` drawn.html))
-        , HUnit.testCase "a picture of a page is a PNG, also of one without text" do
-            withSite (const (html "Goat" "<svg width=90 height=90><circle r=40 cx=45 cy=45 /></svg>")) \base ->
-                picture chromium (parsed (base <> "/")) >>= either (HUnit.assertFailure . Text.unpack) (\png -> ByteString.take 4 png @?= "\x89PNG")
         , HUnit.testCase "a page that can't be reached is the reason, as is a Chromium that doesn't run" do
             render chromium Nothing (parsed "http://127.0.0.1:1/") >>= (@?= Left "net::ERR_UNSAFE_PORT")
             render chromium{program = "false"} Nothing (parsed "http://127.0.0.1:1/") >>= either (const (pure ())) (HUnit.assertFailure . show)

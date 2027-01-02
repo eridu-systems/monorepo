@@ -14,7 +14,7 @@ import Haskcord (Upload (..))
 import Haskcord qualified
 import Kushim (Entry (..), Ledger, Ref (..))
 import Kushim qualified
-import Merkavah.Artifact (Shared (..), share)
+import Merkavah.Artifact (share)
 import Merkavah.FFmpeg (packed, unpacked)
 import Merkavah.Inference (Message (User), Part (..), Rich)
 import Merkavah.Me (Me (..))
@@ -25,7 +25,7 @@ import Replumb.Client (Display (..))
 import System.Directory (createDirectoryIfMissing, getTemporaryDirectory)
 import System.FilePath (takeFileName, (</>))
 
--- | The text without its files, and those. An address on the web stays in it, and a web page becomes its link and a picture, if it can be shared.
+-- | The text without its files, and those. An address on the web stays in it, and a web page becomes its link, if it can be shared.
 attached :: Me -> Ledger -> Text -> IO (Text, [Upload])
 attached me ledger text = do
     (rest, uploads) <- runWriterT (linking taking text)
@@ -43,7 +43,8 @@ attached me ledger text = do
     sent file = do
         site <- if file.mimeType == "text/html" then lift me.site else pure Nothing
         lift (traverse (\site' -> share site' ledger file.filename file.bytes) site) >>= \case
-            Just (Right shared) -> ("<" <> shared.url <> ">") <$ tell [Upload{filename = file.filename <> ".png", mimeType = "image/png", bytes} | Just bytes <- [shared.preview]]
+            -- in angle brackets, so that Discord shows no card for it
+            Just (Right url) -> pure ("<" <> url <> ">")
             _ -> "" <$ tell [file]
     called words' mediaType = case Text.map (\character -> if character `elem` ("/\\ |" :: String) then '-' else character) words' of
         "" -> "file." <> endingOf mediaType

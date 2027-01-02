@@ -1,5 +1,5 @@
 -- | Web pages that an agent sends, each at a link that stays the same for a file of the same name.
-module Merkavah.Artifact (Site (..), Shared (..), share, takeBack) where
+module Merkavah.Artifact (Site (..), share, takeBack) where
 
 import Control.Monad (unless, void, when)
 import Control.Monad.Trans.Class (lift)
@@ -20,9 +20,7 @@ import Kushim (Ledger, Ref (..), Transaction, ofKind, written)
 import Kushim qualified
 import Merkavah.Event (known, linked, newEvent, timeOf, timed)
 import Merkavah.Moment (instant, now)
-import Merkavah.Web.Fetch (browserAt, picture)
 import Merkavah.Web.HTTP (Answer (..), send)
-import Merkavah.Web.URL (parseURL)
 import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Types (Method)
 
@@ -32,14 +30,10 @@ data Site = Site
     -- ^ Where everybody reads them.
     , uploads :: Text
     -- ^ Where this machine puts and deletes them.
-    , browser :: Maybe FilePath
-    -- ^ The socket of a @merkavah-windows pages@, for pictures of them.
     }
 
-data Shared = Shared {url :: Text, preview :: Maybe ByteString}
-
--- | Uploads the page as the newest version of the file of this name, or says why it can't.
-share :: Site -> Ledger -> Text -> ByteString -> IO (Either Text Shared)
+-- | Uploads the page as the newest version of the file of this name, and gives its link, or says why it can't.
+share :: Site -> Ledger -> Text -> ByteString -> IO (Either Text Text)
 share site ledger name bytes = runExceptT do
     (ref, before) <- lift (Kushim.transact ledger ((,) <$> Kushim.append Nothing (Haskcord.blob "text/html" bytes) <*> pageOf name))
     page <- maybe (UUID.toText <$> lift UUID.nextRandom) pure before
@@ -52,11 +46,7 @@ share site ledger name bytes = runExceptT do
         reverse <$> Kushim.query (ofKind ".page" <> Kushim.field "page" page)
     let version entry = [object ["ref" .= shown, "at" .= fmap instant (timeOf entry)] | Just (Ref shown) <- [linked "shows" entry]]
     asking site "PUT" (page <> "/versions.json") (Aeson.encode (object ["name" .= name, "versions" .= concatMap version (nubBy ((==) `on` linked "shows") versions)]))
-    preview <- lift (traverse browserAt site.browser >>= maybe (pure Nothing) (drawn file))
-    pure Shared{url = site.address <> "/" <> page, preview}
-  where
-    -- the link is worth sending without a picture too
-    drawn file running = maybe (pure Nothing) (fmap (either (const Nothing) Just) . picture running) (parseURL (site.address <> "/" <> file))
+    pure (site.address <> "/" <> page)
 
 -- | The page that the file of this name is at, unless it was taken back.
 pageOf :: Text -> Transaction mode (Maybe Text)

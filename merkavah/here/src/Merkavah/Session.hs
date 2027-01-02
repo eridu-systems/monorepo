@@ -32,8 +32,7 @@ agent place branch = Me{opening = withOwnLedger place, branch = Mark branch, fil
     site = do
         address <- text "MERKAVAH_PAGES"
         uploads <- text "MERKAVAH_PAGES_UPLOADS"
-        browser <- variable "MERKAVAH_BROWSER"
-        pure ((\address' uploads' -> Site{address = address', uploads = uploads', browser}) <$> address <*> uploads)
+        pure (Site <$> address <*> uploads)
     text = fmap (fmap Text.pack) . variable
     fileAt path = do
         Path file <- only "attach" (fromString path)
