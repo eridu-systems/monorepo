@@ -237,9 +237,10 @@ followUps window branch time = do
         Haskcord.happened <$> Kushim.query (foldMap (Kushim.since . (.ref)) turn <> ofKind "discord")
     filterM isLast (Map.elems (Map.fromList [(this.channel.id, this) | (_, this) <- fresh, isSaid this]))
   where
-    isLast this = getAny <$> reading (mirrorOf branch) do
-        latest <- Kushim.query (Kushim.newest 1 (sayingsIn this.channel.name))
-        Any . or <$> traverse (\entry -> (\past -> is ((== this.message) . (.message)) entry && followsOwn window time past this) <$> recent window entry.ref this) latest
+    isLast this =
+        getAny <$> reading (mirrorOf branch) do
+            latest <- Kushim.query (Kushim.newest 1 (sayingsIn this.channel.name))
+            Any . or <$> traverse (\entry -> (\past -> is ((== this.message) . (.message)) entry && followsOwn window time past this) <$> recent window entry.ref this) latest
 
 -- | Whether the message and those that its sender sent just before it are to nobody, and the last other agent to speak before them was this one, no longer than the window before the time. The past is what happened in the channel, oldest first.
 followsOwn :: NominalDiffTime -> UTCTime -> [Event] -> Event -> Bool
