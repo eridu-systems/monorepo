@@ -6,7 +6,7 @@ module Merkavah.Discord.Internal (
     Event (..),
     copyFrom,
     wakeWhen,
-    pausedCall,
+    waiting,
     wakeAfterSpeaking,
     followUps,
     followsOwn,
@@ -43,7 +43,6 @@ import Data.Foldable (for_, toList, traverse_)
 import Data.Functor ((<&>))
 import Data.List qualified as List
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Monoid (Any (..))
@@ -52,7 +51,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, getCurrentTime, utcToZonedTime, zonedTimeToUTC, zonedTimeZone)
-import Haskcord (Account (..), Action (..), Answered (..), Attachment (..), Channel (..), ChannelID, Event (..), Failure (TokenUnreadable), MessageID (..), Person (..), Ping (..), Typing (..), Upload (..), UserID, Who (Human, You), account)
+import Haskcord (Account (..), Action (..), Answered (..), Attachment (..), Channel (..), Event (..), Failure (TokenUnreadable), MessageID (..), Person (..), Ping (..), Upload (..), Who (Human, You), account)
 import Haskcord qualified
 import Kushim (Entry (..), Ledger, Mark (..), Mode (RO), Ref (..), Transaction, Where (..), ofKind)
 import Kushim qualified
@@ -183,31 +182,16 @@ isYou = maybe False ((== You) . (.who))
 isWithin :: NominalDiffTime -> Event -> Event -> Bool
 isWithin window earlier later = zonedTimeToUTC later.at `diffUTCTime` zonedTimeToUTC earlier.at < window
 
--- | Has the agent act on what calls it once its sender has paused, so that it answers a burst of messages once: two seconds after the last of them, if they aren't typing the next, and at most a minute after the call. If a turn that went on anyway has read them all by then, none is started, and @.\@alice@ starts none.
+-- | Has the agent act at once on what calls it. What comes while it does is read along with the next of its turn. @.\@alice@ starts none.
 wakeWhen :: (Event -> Bool) -> Mark -> Agent
 wakeWhen called branch = Agent \ledger -> forever do
-    (end, ()) <- awaitOn ledger branch (guard . not . null <$> bursts calls)
-    getCurrentTime >>= Kushim.transact ledger . pausedCall calls branch >>= \case
-        Just call -> void (appendAfter ledger branch end (void (Kushim.extend branch (woken call))))
-        Nothing -> threadDelay 500_000
+    (end, call) <- awaitOn ledger branch (listToMaybe <$> waiting calls)
+    void (appendAfter ledger branch end (void (Kushim.extend branch (woken call))))
   where
     calls event = called event && not (isQuiet event.what)
     isQuiet = \case
         Said{pings} -> pings == Just Quiet
         _ -> False
-
--- | A call that is to wake the agent of the branch at the time, as its sender has paused by then.
-pausedCall :: (Event -> Bool) -> Mark -> UTCTime -> Transaction RO (Maybe Ref)
-pausedCall calls branch time = do
-    isTyping <- typingAt branch time
-    waiting <- reading branch (bursts calls)
-    pure ((.call) <$> List.find (\burst -> time `diffUTCTime` burst.called > 60 || time `diffUTCTime` burst.latest > 2 && not (isTyping burst.from)) waiting)
-
--- | Whether somebody is typing in a channel at the time.
-typingAt :: Mark -> UTCTime -> Transaction RO ((ChannelID, UserID) -> Bool)
-typingAt branch time = do
-    typings <- reading (mirrorOf branch) (typingSince <$> Kushim.query (Kushim.newest 100 mempty))
-    pure \from -> maybe False (\typed -> time `diffUTCTime` typed <= 10) (Map.lookup from typings)
 
 reading :: (Monoid a) => Mark -> Transaction RO a -> Transaction RO a
 reading mark query = Kushim.lookup mark >>= foldMap (\end -> Kushim.at end >> query)
@@ -247,12 +231,9 @@ followsOwn window time past this = any (\one -> isOwn one && time `diffUTCTime` 
         Said{answers, pings, addressed} -> addressed || isJust answers || isJust pings
         _ -> False
 
--- | What somebody said in a channel from a call on that the agent hasn't acted on: its last call, when the first was, and when the last message was.
-data Burst = Burst {from :: (ChannelID, UserID), call :: Ref, called, latest :: UTCTime}
-
--- | Those with something that no request has.
-bursts :: (Event -> Bool) -> Transaction RO [Burst]
-bursts calls = do
+-- | The last call of each who called the agent in a channel, if it hasn't acted on that and no request has all that they said there since.
+waiting :: (Event -> Bool) -> Transaction RO [Ref]
+waiting calls = do
     request <- lastRequest
     read' <- maybe (pure []) (\entry -> Haskcord.happened <$> Kushim.query (Kushim.newest 100 (Kushim.upTo entry.ref <> ofKind "discord"))) request
     fresh <- Haskcord.happened <$> Kushim.query (foldMap (Kushim.since . (.ref)) request <> ofKind "discord")
@@ -260,8 +241,8 @@ bursts calls = do
     let bySender = Map.fromListWith (flip (<>)) [((this.channel.id, person.id), [(ref, this)]) | (ref, this) <- read' <> fresh, isSaid this, Just person <- [this.by]]
         new = Set.fromList (map fst fresh)
     pure
-        [ Burst{from, call = fst (NonEmpty.last pending), called = instantOf (NonEmpty.head pending), latest = instantOf (last said)}
-        | (from, said) <- Map.toList bySender
+        [ fst (NonEmpty.last pending)
+        | said <- Map.elems bySender
         , fst (last said) `Set.member` new
         , let isOpen (ref, this) = calls this && (ref `Set.member` new || instantOf (last said) `diffUTCTime` instantOf (ref, this) < 60)
         , Just pending <- [NonEmpty.nonEmpty (filter isOpen (takeWhileEnd ((`notElem` acted) . fst) said))]
@@ -269,15 +250,6 @@ bursts calls = do
   where
     instantOf (_, this) = zonedTimeToUTC this.at
     takeWhileEnd test = reverse . takeWhile test . reverse
-
--- | When each last typed who has sent nothing in the channel since.
-typingSince :: [Entry] -> Map (ChannelID, UserID) UTCTime
-typingSince = List.foldl' note Map.empty
-  where
-    note typists entry
-        | Just Typing{channel, by, at} <- Haskcord.typing entry.event = Map.insert (channel, by) (zonedTimeToUTC at) typists
-        | Just this@Event{channel, by = Just person} <- Haskcord.happening entry.event, isSaid this = Map.delete (channel.id, person.id) typists
-        | otherwise = typists
 
 -- | Whether it is a message that is addressed to the agent: a direct message, a mention of it or of a role it has, or a reply to it that pings.
 mentions :: Event -> Bool
