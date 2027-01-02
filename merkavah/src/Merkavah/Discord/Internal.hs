@@ -221,9 +221,10 @@ wakeAfterSpeaking _ = wakeOnNext
 
 -- | Whether the message is to nobody and comes right after the agent's own words. The past is what happened in the channel, newest first.
 isNext :: [Event] -> Event -> Bool
-isNext past this = any isOwn (List.find isSaid past) && not (isOwn this) && case this.what of
-    Said{answers, pings, addressed} -> not (addressed || isJust answers || pings)
-    _ -> False
+isNext past this =
+    any isOwn (List.find isSaid past) && not (isOwn this) && case this.what of
+        Said{answers, pings, addressed} -> not (addressed || isJust answers || pings)
+        _ -> False
 
 -- | The last call of each who called the agent in a channel, if it hasn't acted on that and no request has all that they said there since.
 waiting :: (Event -> Bool) -> Transaction RO [Ref]
