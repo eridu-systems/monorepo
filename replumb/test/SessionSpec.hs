@@ -6,7 +6,6 @@ import Control.Concurrent.MVar qualified as MVar
 import Control.Concurrent.STM qualified as STM
 import Control.Monad qualified as Monad
 import Data.Functor ((<&>))
-import Data.IORef qualified as IORef
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as Text
 import Replumb.Complete qualified as Complete
@@ -95,14 +94,12 @@ tests =
                     other -> HUnit.assertFailure (show other)
         , HUnit.testCase "a list with no end is shown as it comes, until it is interrupted" do
             withLoaded rc \Loaded{repl} -> do
-                written <- IORef.newIORef mempty
-                sink <- REPL.textSink 1 (const (\text -> IORef.modifyIORef' written (<> text)))
-                interrupted <- (\elapsed -> STM.readTVar elapsed >>= STM.check) <$> STM.registerDelay 1500000
+                written <- STM.newTVarIO mempty
+                sink <- REPL.textSink 1 (const (\text -> STM.atomically (STM.modifyTVar' written (<> text))))
+                let interrupted = STM.readTVar written >>= STM.check . ("666\n667\n668\n" `Text.isPrefixOf`)
                 REPL.withOutput repl sink (statementIn repl interrupted "[beast ..]") >>= \case
                     Left REPLFailure.Interrupted -> pure ()
                     other -> HUnit.assertFailure ("not interrupted: " <> show other)
-                text <- IORef.readIORef written
-                HUnit.assertBool (Text.unpack (Text.take 100 text)) ("666\n667\n668\n" `Text.isPrefixOf` text)
         , HUnit.testCase "a value that takes long is whole where no sink takes its first parts, and for runInput" do
             withLoaded (["import Replumb.Display", "import Replumb.Introspection"] <> rc) \Loaded{repl} -> do
                 _ <- exec repl slowly
