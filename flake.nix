@@ -133,7 +133,7 @@
           config = configWith (
             builtins.fetchGit {
               url = "https://private.git.eridu.systems/private";
-              rev = "3d41bb50ea39b16f70c28aa3756078801ff065e4";
+              rev = "57d65edbfd282e8db48ce4d91fe7d3c430877541";
             }
           );
         in
